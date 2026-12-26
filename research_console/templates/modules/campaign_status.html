@@ -1,0 +1,141 @@
+{% macro number(value) -%}
+  {{ '{:,}'.format(value) if value is not none else 'Unverified' }}
+{%- endmacro %}
+{% macro day(value) -%}
+  {% if value %}<time datetime="{{ value }}">{{ value }}</time>{% else %}Unverified{% endif %}
+{%- endmacro %}
+<section class="mh-panel rc-section mh-sheet" data-campaign-status aria-labelledby="mh-campaign-status">
+  <h2 id="mh-campaign-status">Oregon campaign data</h2>
+  {% if campaign_health is none %}
+  <p class="mh-warning" role="status">Campaign data check is unavailable. Confirm coverage before relying on an empty search.</p>
+  {% else %}
+  {% set info = campaign_health %}
+  {% set counts = info.counts %}
+  {% set dates = info.dates %}
+  {% set corrections_known = 'corrections' not in info.issues and counts.corrections is integer
+       and counts.corrected is integer and counts.unresolved is integer
+       and counts.corrections == counts.corrected + counts.unresolved %}
+  {% set labels = {
+    'schema':'database structure', 'indexes':'search indexes', 'manifest':'source file counts',
+    'transaction_dates':'transaction dates', 'corrections':'date corrections',
+    'statements':'committee statements', 'penalties':'penalty records',
+    'ledger':'committee money flows', 'history':'transaction history'
+  } %}
+  {% if info.status == 'review' %}
+  <div class="mh-warning" role="status">
+    <strong>Review coverage</strong>
+    <p>Check the flagged {{ 'area' if info.issues|length == 1 else 'areas' }} before relying on results.</p>
+    <ul>{% for issue in info.issues %}<li>{{ labels[issue]|capitalize }}</li>{% endfor %}</ul>
+  </div>
+  {% else %}
+  <p role="status"><strong>Summary checks completed</strong></p>
+  {% endif %}
+  <p>Release {{ info.release }} · Checked {{ info.checked }}</p>
+  {% if not corrections_known %}
+  <p class="mh-warning" data-campaign-date-review><strong>Date corrections unverified.</strong>
+    Ask the operator to check the date audit for this release before relying on date filters.</p>
+  {% elif counts.unresolved %}
+  <p class="mh-warning" data-campaign-date-review><strong>{{ number(counts.unresolved) }} unresolved transaction date{{ '' if counts.unresolved == 1 else 's' }}.</strong>
+    This count includes earlier versions when present. The summary cannot identify affected search results.
+    Try a specific name without a date filter. Compare the source date, transaction date and filed date with the original filing.</p>
+  {% endif %}
+  <dl class="mh-facts">
+    {% for key, label in [('transaction','Visible transactions'), ('statement','Committee statements · effective date'),
+                          ('penalty','Penalties · final order date')] %}
+    <div>
+      <dt>{{ label }}</dt>
+      <dd>{% if dates['first_' + key] or dates['last_' + key] %}{{ day(dates['first_' + key]) }} to {{ day(dates['last_' + key]) }}{% else %}Unverified{% endif %}</dd>
+    </div>
+    {% endfor %}
+  </dl>
+  <p class="rc-quiet">These ranges can contain gaps. Check unusually early transaction dates against the original filing. An older date alone cannot tell you when the data was imported. This check reads the selected release without refreshing it.</p>
+  <details data-campaign-updates>
+    <summary>Imports and proposed updates
+      {% if info.comparison == 'unavailable' %} · <strong>Comparison unverified</strong>
+      {% elif info.comparison and info.comparison.latest.status == 'withheld' %} · <strong>Update held for review</strong>{% endif %}
+    </summary>
+    <h3>Recorded imports</h3>
+    <dl class="mh-facts">
+      <div><dt>Statements imported (UTC)</dt><dd>{{ day(dates.statement_imported) }}</dd></div>
+      <div><dt>Penalties imported (UTC)</dt><dd>{{ day(dates.penalty_imported) }}</dd></div>
+    </dl>
+    <p>Transaction import time is unknown. The check time above tells you when the Console inspected this release.</p>
+    {% if info.previous %}
+    <p>Earlier selections, newest first</p>
+    <ol>{% for label in info.previous %}<li>{{ label }}</li>{% endfor %}</ol>
+    {% else %}<p>No earlier campaign selection appears in the available history.</p>{% endif %}
+    <h3>Proposed update</h3>
+    {% if info.comparison == 'unavailable' %}
+    <p class="mh-warning">The comparison could not be verified for this release. Ask the operator to check it again.</p>
+    {% elif not info.comparison %}
+    <p>No comparison is recorded here for this release.</p>
+    {% else %}
+    {% set item = info.comparison.latest %}
+    {% if item.status == 'checked' %}
+    <p><strong>Automated checks passed.</strong> Review the changes before publishing.</p>
+    {% else %}
+    {% set reasons = {
+      'baseline':'The active data could not be fully checked.',
+      'candidate':'The proposed data could not be fully checked.',
+      'coverage':'The proposed data has coverage warnings.',
+      'regression':'Coverage declined or more corrections need review.'
+    } %}
+    <p class="mh-warning">{{ reasons[item.reason] }} Ask the operator to review the proposed update against the active release before publication.</p>
+    {% endif %}
+    <p>Comparison started {{ item.started }} and finished {{ item.finished }}.</p>
+    {% if item.issues %}
+    <p>Review {{ 'these areas' if item.status == 'withheld' else 'these empty datasets' }} before relying on the comparison.</p>
+    <ul>{% for issue in item.issues %}<li>{{ labels[issue]|capitalize }}</li>{% endfor %}</ul>
+    {% endif %}
+    {% if item.counts %}
+    <p>Each entry shows the active total or date followed by the proposed value.</p>
+    <dl class="mh-facts">
+      {% for key, label in [('files','Source files'), ('manifest_rows','Accepted rows'), ('visible','Visible transactions'),
+                              ('amendments','Amendments'), ('unresolved','Unresolved corrections'),
+                              ('statements','Statements'), ('statement_people','Statement roles'),
+                              ('penalties','Penalties'), ('canonical_edges','Transfer records')] %}
+      {% set change = item.counts[key] %}
+      <div><dt>{{ label }}</dt><dd>{{ number(change.before) }} to {{ number(change.after) }}</dd></div>
+      {% endfor %}
+      {% for key, label in [('first_transaction','First transaction'), ('last_transaction','Latest transaction'),
+                              ('last_statement','Latest statement'), ('last_penalty','Latest penalty'),
+                              ('ledger_built','Ledger built (UTC)')] %}
+      {% set change = item.dates[key] %}
+      <div><dt>{{ label }}</dt><dd>{{ day(change.before) }} to {{ day(change.after) }}</dd></div>
+      {% endfor %}
+    </dl>
+    {% endif %}
+    {% if info.comparison.checked %}
+    <p>An earlier proposal passed its checks at {{ info.comparison.checked.finished }}. That result applies only to the earlier comparison.</p>
+    {% endif %}
+    {% endif %}
+    <p class="rc-quiet">Comparisons leave the active release unchanged. A separate operator reviews the source files and approves publication.</p>
+  </details>
+  <details data-campaign-totals>
+    <summary>Source counts and search checks</summary>
+    <p>File totals come from the import records. They can include earlier versions of transactions. Statement and penalty ranges also come from import records.</p>
+    <dl class="mh-facts">
+      {% for key, label in [('files','Transaction files'), ('manifest_rows','Accepted rows'), ('rejected','Rejected rows'),
+                            ('statement_source_rows','Statement source rows'), ('penalty_source_rows','Penalty source rows')] %}
+      <div><dt>{{ label }}</dt><dd>{{ number(counts[key]) }}</dd></div>
+      {% endfor %}
+    </dl>
+    <h3 class="rc-section">Transaction dates and search</h3>
+    <dl class="mh-facts">
+      <div><dt>Date corrections recorded</dt><dd>{{ number(counts.corrections if corrections_known else none) }}</dd></div>
+      <div><dt>Applied</dt><dd>{{ number(counts.corrected if corrections_known else none) }}</dd></div>
+      <div><dt>Unresolved</dt><dd>{{ number(counts.unresolved if corrections_known else none) }}</dd></div>
+      <div><dt>Required search indexes found</dt><dd>{{ number(counts.indexes) }} of {{ number(counts.required_indexes) }}</dd></div>
+    </dl>
+    <h3 class="rc-section">Committee money flows</h3>
+    {% if counts.ledger_version == 3 %}<p>The ledger counts sender reports and adds recipient reports when there is no matching sender record.</p>{% endif %}
+    <dl class="mh-facts">
+      <div><dt>Ledger version</dt><dd>{{ number(counts.ledger_version) }}</dd></div>
+      <div><dt>Built (UTC)</dt><dd>{{ day(dates.ledger_built) }}</dd></div>
+      <div><dt>Source rows</dt><dd>{{ number(counts.ledger_source_rows) }}</dd></div>
+      <div><dt>Transfer records</dt><dd>{{ number(counts.canonical_edges) }}</dd></div>
+    </dl>
+    <p class="rc-quiet">The summary checks the release structure and recorded totals. Individual filings and full transaction histories need separate review.</p>
+  </details>
+  {% endif %}
+</section>

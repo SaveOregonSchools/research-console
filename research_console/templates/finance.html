@@ -1,0 +1,980 @@
+{% set sources = {'irs':'Form 990','cfor':'Campaign finance'} if ui else {'irs': 'IRS990', 'cfor': 'CFOR'} %}
+{% set _ = sources.update({'olms':'Union filings', 'union':'Union file number', 'payee':'Union payee'}) %}
+{% set roles = [('', 'All roles'), ('contributor', 'Contributor'), ('payee', 'Payee'), ('employer', 'Employer mention'), ('statement', 'Committee role')] %}
+{% set decisions = [('unresolved', 'Unresolved'), ('supported', 'Supported'), ('excluded', 'Excluded')] %}
+{% set case_page = ui and case and not results and not (explorer or specialist or focus) %}
+{% macro icon(name) -%}
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24">
+  {% if name == 'brand' %}<path d="M2 6 12 1l10 5-10 5zM2 11l10 5 4-2M2 16l7 3.5"/><circle cx="17" cy="17" r="4"/><path d="m20 20 3 3"/>
+  {% elif name == 'search' %}<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+  {% elif name == 'folder' %}<path d="M3 19V5q0-2 2-2h5l3 4h7q2 0 2 2v10q0 2-2 2H5q-2 0-2-2zM3 10h18"/>
+  {% elif name == 'irs' %}<path d="M5 3h9l5 5v13H5zM14 3v5h5M9 12h6m-6 4h4"/>
+  {% elif name == 'cfor' %}<path d="M2 9 12 3l10 6H2zm1 12h18M6 12v6m6-6v6m6-6v6"/>
+  {% elif name == 'olms' %}<circle cx="9" cy="8" r="3"/><path d="M2 20v-1a7 6 0 0 1 14 0v1M16 5a3 3 0 0 1 0 6m1 3a6 6 0 0 1 5 6"/>
+  {% elif name == 'next' %}<path d="M4 12h16m-6-6 6 6-6 6"/>
+  {% elif name == 'back' %}<path d="M20 12H4m6-6-6 6 6 6"/>
+  {% elif name == 'save' %}<path d="M6 3h12v18l-6-4-6 4z"/>
+  {% elif name == 'lock' %}<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/>
+  {% elif name == 'export' %}<path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>
+  {% endif %}
+</svg>
+{%- endmacro %}
+{% macro fields(action, ref=none) -%}
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="state" value="{{ state }}">
+{% if action %}<input type="hidden" name="action" value="{{ action }}">{% endif %}
+{% if ref is not none %}<input type="hidden" name="ref" value="{{ ref }}">{% endif %}
+{%- endmacro %}
+{% macro badge(key) -%}
+<span class="badge {{ key }}">{{ icon(key) }} {{ sources[key] }}</span>
+{%- endmacro %}
+{% macro count(n) %}{{ n }} citation{{ '' if n == 1 else 's' }}{% endmacro %}
+{% macro timestamp(value) -%}
+<time datetime="{{ value }}">{{ value[:19]|replace('T',' ') }} UTC</time>
+{%- endmacro %}
+{% macro new_title() %}
+<label>New case title<input name="title" type="text" maxlength="100" required autocomplete="off" spellcheck="false"></label>
+{% endmacro %}
+{% macro destination(cases) %}
+<label>Existing private case
+  <select name="case_id" required>
+    <option value="" selected disabled>Choose a case</option>
+    {% for entry in cases %}
+    <option value="{{ entry.id }}">{{ entry.title }} · {{ entry.count + entry.reference_count|default(0) }} saved</option>
+    {% endfor %}
+  </select>
+</label>
+{% endmacro %}
+{% macro pivot(r) -%}
+<button name="action" value="pivot" class="pivot">
+  Search {{ ('campaign records' if r.source == 'irs' else 'IRS filings') if ui else ('CFOR' if r.source == 'irs' else 'IRS990') }}<span class="sr"> for {{ r.name|truncate(100,true,'…',0) }}</span>{{ icon('next') }}
+</button>
+{%- endmacro %}
+{% if ui %}{% from "unified/pages.html" import source_reports %}{% endif %}
+{% macro citation(r, saved=false) %}
+<div class="row byline">
+  {% if saved %}{{ badge(r.source) }}{% endif %}
+  <span>{{ r.role|replace('_', ' ')|capitalize }}{% if r.kind and r.kind != 'unknown' %} · {{ r.kind|replace('_', ' ') }}{% endif %}</span>
+  {% if not r.active %}<strong class="flag">{{ 'Noncanonical filing' if r.source == 'irs' else 'Historical' }}</strong>{% endif %}
+</div>
+<div class="row identity">
+  <h3 dir="auto">{{ r.name }}</h3>
+  {% if r.amount_cents is not none %}<strong class="amount">{{ r.amount_cents|money }}</strong>{% endif %}
+</div>
+<p class="party">{{ r.counterparty }}</p>
+{% if r.source=='olms' %}
+{% set info = dict(r.details) %}
+<p class="hint"><span data-evidence-date>Period {{ info['Period start'] }} – {{ info['Period end'] }}</span> · {{ info['Form'] }} · Union file {{ info['F_NUM'] }}</p>
+<p class="hint">Report {{ info['Report ID'] }} · Received {{ info['Report received'] }}{% if info['Amendment count'] != '0' %} · Amendments {{ info['Amendment count'] }}{% endif %}</p>
+{% if info['Original observed']=='No' %}<p class="flag hint">Original report unavailable in this release.</p>{% endif %}
+{% if r.role=='union payee' %}
+<p class="hint">{{ r.location }} · Annual payee total{% if r.amount_cents is none %} unavailable{% endif %}. This can cover multiple payments.</p>
+{% if info.get('Amount review') %}<p class="flag hint">{{ info['Amount review'] }}</p>{% endif %}
+{% if info.get('Identity strength')=='NAME_ONLY' %}<p class="flag hint">Grouped by name only. Check for different businesses or people.</p>{% elif 'Counterparty ID' not in info %}<p class="hint">No linked payee record.</p>{% endif %}
+{% endif %}
+{% else %}
+<p class="hint"><span data-evidence-date>{{ r.date_kind }} {{ r.date }}</span>{% if r.location and r.location != 'Unreported' %} · {{ r.location }}{% endif %}</p>
+{% endif %}
+{% if r.role == 'employer' %}<p class="hint">Employer mention only. No payment is attributed to the employer.</p>
+{% elif r.date_kind == 'Statement effective date' %}<p class="hint">This statement alone cannot establish how long the role was held.</p>
+{% elif r.amount_cents is none and r.role in ('contributor','payee') %}<p class="flag hint">Check the original filing before using the amount.</p>
+{% endif %}
+<details class="facts">
+  <summary>Citation details<span class="sr"> for {{ r.name|truncate(100,true,'…',0) }}</span></summary>
+  <dl>
+    {% set filing = filing_citation(r) %}
+    {% if filing %}
+      <dt>Filing reference</dt><dd>{{ filing.locator }}</dd>
+      {% for label,value in filing.details %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+    {% endif %}
+    <dt>Record ID</dt><dd>{{ r.key }}</dd>
+    {% for label,value in r.details %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+    <dt>Source location</dt><dd>{{ r.locator }}</dd>
+    <dt>Release</dt><dd>{{ r.release }}</dd>
+    {% if saved %}
+      <dt>Saved</dt><dd>{{ timestamp(r.saved_at) }}</dd>
+      <dt>Content digest</dt><dd><code>{{ r.digest }}</code></dd>
+    {% endif %}
+  </dl>
+</details>
+{% if ui %}{{ source_reports(ui, r.source, r.role, r.date_kind) }}{% endif %}
+{% endmacro %}
+{% macro events(title, items) %}
+{% if items %}
+<h3>{{ title }}</h3>
+<ol class="event-list">
+  {% for event in items %}
+  {% set entry = event.citation %}
+  <li class="case-event">
+    <div>
+      <strong dir="auto">{{ event.when }}</strong>
+      <span>{{ event.kind }}</span>
+    </div>
+    <div>
+      <a href="#citation-{{ entry.number }}">Citation {{ entry.number }} · <bdi>{{ entry.name|truncate(100,true,'…',0) }}</bdi></a>
+      <span>{{ entry.source }} · {{ entry.role }} · {{ entry.status }}</span>
+      <span>Identity review · {{ entry.decision|capitalize }}</span>
+      {% if event.note %}<span class="hint">{{ event.note }}</span>{% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ol>
+{% endif %}
+{% endmacro %}
+{% macro case_tools(view) %}
+{% if view.campaign_references %}
+{% with version_links=true %}{% include 'version_index.html' %}{% endwith %}
+{% endif %}
+<details class="case-chronology" id="chronology">
+  <summary>Case chronology <span class="hint">· {{ count(view.choices|length) }}</span></summary>
+  <p class="hint">Dates are shown as recorded. Events on the same day follow citation order. A single record can appear more than once.</p>
+  {{ events('Dated events', view.timeline) }}
+  {{ events('Year only', view.years) }}
+  {{ events('Missing or uncertain dates', view.undated) }}
+</details>
+{% if view.choices|length > 1 %}
+<details class="case-comparison" tabindex="-1" id="comparison"{% if view.rows or pair_error %} open{% endif %}>
+  <summary>Compare two citations</summary>
+  {% if pair_error %}<p class="notice warning" role="alert">{{ pair_error }}</p>{% endif %}
+  <form method="post" action="{{ url_for('finance') }}#comparison" autocomplete="off">
+    {{ fields('compare') }}
+    {% for key,title,choice in [('left','First citation',view.left or view.choices[0]), ('right','Second citation',view.right or view.choices[1])] %}
+    <label>{{ title }}
+      <select name="{{ key }}" required>
+        {% for opt in view.choices %}
+        <option value="{{ opt.ref }}"{% if opt.ref==choice.ref %} selected{% endif %}>{{ opt.label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% endfor %}
+    <button class="primary">Compare citations</button>
+  </form>
+  {% if view.rows %}
+    <p class="hint">Highlighted fields have different recorded values. A dash means no value is shown. Check the date and amount descriptions before drawing conclusions. You decide whether the identities match.</p>
+    <table class="comparison-table">
+      <caption class="sr">Saved details of citations {{ view.left.number }} and {{ view.right.number }}</caption>
+      <thead><tr>
+        <th scope="col">Field</th>
+        {% for item in [view.left,view.right] %}
+        <th scope="col"><a href="#citation-{{ item.number }}">Citation {{ item.number }}</a></th>
+        {% endfor %}
+      </tr></thead>
+      <tbody>
+        {% for row in view.rows %}
+        <tr class="comparison-row{% if row.different %} differing{% endif %}">
+          <th scope="row">{{ row.label }}{% if row.different %}<span class="sr"> · Values differ</span>{% endif %}</th>
+          <td><bdi>{{ row.left }}</bdi></td><td><bdi>{{ row.right }}</bdi></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+</details>
+{% endif %}
+{% endmacro %}
+{% macro revisit(panel) %}
+<section id="latest-version" class="panel group latest" aria-labelledby="latest-title" tabindex="-1">
+  <div class="group-title">
+    <div class="kicker">Campaign finance · Citation {{ panel.number }}</div>
+    {% if panel.current %}
+    <h2 id="latest-title">{{ panel.status }}</h2>
+    <p class="hint">Checked the transaction, original and filer IDs in the currently available release.
+      {{ 'The saved and current release labels match.' if panel.same_release else 'The release label has changed.' }}
+      Count the transaction only once. Review changed names and roles separately.</p>
+    <p class="latest-chain"><strong>Transaction IDs, newest first</strong>
+      {% for key in panel.chain %}<span>{{ key }}</span>{% if not loop.last %} ← {% endif %}{% endfor %}
+    </p>
+    <div class="actions">
+      <a href="#citation-{{ panel.number }}">Return to citation {{ panel.number }}</a>
+      {% if panel.present %}
+        <a href="#citation-{{ panel.present }}">Current copy saved as citation {{ panel.present }}</a>
+      {% else %}
+        <form action="{{ url_for('finance') }}#latest-version" method="post">
+          {{ fields('save_latest', panel.ref) }}
+          <input type="hidden" name="latest_proof" value="{{ panel.proof }}">
+          <button class="primary">{{ icon('save') }} Save current as a separate citation</button>
+        </form>
+      {% endif %}
+    </div>
+    <p class="hint">The saved citation keeps its original review. Highlighted values differ. A dash indicates a missing value.</p>
+    <table class="comparison-table">
+      <caption class="sr">Citation {{ panel.number }} and the current campaign record</caption>
+      <thead><tr><th scope="col">Field</th><th scope="col">Saved citation</th><th scope="col">Current record</th></tr></thead>
+      <tbody>
+        {% for row in panel.rows %}
+        <tr class="comparison-row{% if row.different %} differing{% endif %}">
+          <th scope="row">{{ row.label }}{% if row.different %}<span class="sr"> · Values differ</span>{% endif %}</th>
+          <td><bdi>{{ row.left }}</bdi></td><td><bdi>{{ row.right }}</bdi></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <details class="facts">
+      <summary>All current source details</summary>
+      <dl>
+        {% for key, value in panel.current.details %}
+          <dt>{{ key }}</dt><dd><bdi>{{ value }}</bdi></dd>
+        {% endfor %}
+        <dt>Content digest</dt><dd><code>{{ panel.current.digest }}</code></dd>
+      </dl>
+    </details>
+    {% else %}
+    <h2 id="latest-title">Current version unavailable</h2>
+    <p class="hint">A complete history could not be verified. This does not establish that the transaction was withdrawn. Your saved citation is unchanged.</p>
+    <a href="#citation-{{ panel.number }}">Return to citation {{ panel.number }}</a>
+    {% endif %}
+  </div>
+</section>
+{% endmacro %}
+{% if ui %}{% from "unified/pages.html" import related_records %}{% endif %}
+{% macro history(r, number) %}
+{% if r.review_history %}
+<details class="history"{% if focus %} id="prior-reviews" tabindex="-1" open{% endif %}>
+  <summary>Review history<span class="sr"> for citation {{ number }}</span></summary>
+  <ol>
+    {% for prior in r.review_history %}
+    <li>
+      <strong>{{ prior.decision|capitalize }}</strong>
+      <p class="hint">Revision {{ prior.version }} · {{ timestamp(prior.reviewed_at) }}</p>
+      <p class="note" dir="auto">{{ prior.note }}</p>
+    </li>
+    {% endfor %}
+  </ol>
+</details>
+{% endif %}
+{% endmacro %}
+{% macro review_form(r, number, single=false) %}
+<form class="stack" method="post" action="{{ url_for('finance') }}{% if names and not single %}#case-names{% endif %}" autocomplete="off">
+  {{ fields('focus_save' if single else 'review', r.ref) }}
+  <input type="hidden" name="version" value="{{ r.version }}">
+  <p class="hint" id="review-guide-{{ number }}">For citation {{ number }} only, choose Supported if the evidence links it to the case subject, Excluded if it rules out a match, or Unresolved if you’re unsure. A shared name alone cannot establish identity.</p>
+  <label>Identity decision
+    <select name="decision" aria-describedby="review-guide-{{ number }}">
+      {% for value,label in decisions %}
+      <option value="{{ value }}"{% if r.decision == value %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Reason for this decision
+    <textarea name="note" required maxlength="1000" rows="{{ 5 if single else 3 }}" spellcheck="false" placeholder="What evidence supports or conflicts with this match?">{{ r.note or '' }}</textarea>
+  </label>
+  <button class="primary">Save review</button>
+</form>
+{% endmacro %}
+{% macro empty_results(group) %}
+<p class="empty">
+  No records in this search.
+  {% if group.source == 'olms' %}
+    {% if source == 'union' %}
+      Check the union’s OLMS file number on its filing. To search by recipient name, choose <strong>Union payee</strong>.
+    {% elif source == 'report' %}
+      To check annual payees for another reporting period, choose <strong>Union file number</strong> and open a different report.
+    {% elif source == 'counterparty' %}
+      To look beyond this payee signature, search <strong>Union payee</strong> by name with the capitalization as filed.
+    {% else %}
+      Try the beginning of the payee name with the same capitalization as filed.
+    {% endif %}
+  {% elif group.source == 'irs' %}
+    {# Mirror the ASCII filer identifier accepted by finance_irs._queries. #}
+    {% set digits = term|replace('-', '') %}
+    {% if digits|length == 9 and digits.isascii() and digits.isdigit() and (term == digits or term == digits[:2] ~ '-' ~ digits[2:]) %}
+      Check the nonprofit’s nine-digit filer EIN. To find a contractor or officer, try their name.
+    {% elif filed %}
+      Check capitalization, punctuation and word order, or choose <strong>Use name prefixes</strong>.
+    {% else %}
+      Try the beginning of a contractor’s or officer’s name. To check one nonprofit’s filings, start a new search with its EIN.
+    {% endif %}
+  {% elif statement_title %}
+    Choose <strong>All committee roles</strong> to check other titles.
+  {% elif exact %}
+    Choose <strong>Use name prefixes</strong> to check other name orders.
+    {% if role %}Select <strong>All roles</strong> to check both contributors and payees.{% endif %}
+  {% elif role %}
+    Select <strong>All roles</strong> to check other campaign activity, or try another spelling.
+  {% else %}
+    Try the beginning of the person’s or organization’s name as filed, or another spelling.
+  {% endif %}
+  {% if active_year %}
+    <strong>Show all years</strong> removes the
+    {% if group.source == 'irs' %}tax year filter.
+    {% elif role == 'statement' %}statement effective date filter.
+    {% elif exact or role %}transaction date filter.
+    {% else %}year limit on transaction dates and statement effective dates.{% endif %}
+  {% endif %}
+</p>
+{% endmacro %}
+{% macro evidence(case) %}
+<section class="panel evidence">
+  <div class="group-title">
+    {% if not case_page %}<div class="kicker">Open case</div>
+    <h2><bdi>{{ case.title }}</bdi></h2>{% endif %}
+    {% if ui %}
+    <p class="hint">{{ case['items']|length }} financial citation{{ '' if case['items']|length == 1 else 's' }}{% if case.references %} · {{ case.reference_count }} source reference{{ '' if case.reference_count == 1 else 's' }}{% endif %}</p>
+    {% if case['items'] or case.references %}
+    <details class="case-finder" hidden>
+      <summary id="finder-heading">Find saved evidence</summary>
+      <p class="hint" id="finder-hint">Find a name, title, source, role, date, saved decision or item number in this case. Notes and record details are excluded.</p>
+      <input type="search" id="evidence-query" maxlength="120" autocomplete="off" spellcheck="false"
+             aria-labelledby="finder-heading" aria-describedby="finder-hint" aria-controls="evidence-links" enterkeyhint="go">
+      <div class="row">
+        <span role="status"></span>
+        <button class="text-button" type="button" hidden>Clear filter</button>
+      </div>
+      <ul id="evidence-links" aria-label="Matching saved evidence"></ul>
+    </details>
+    {% endif %}
+    {% if case['items'] %}
+    {% set pending = case['items']|selectattr('decision','equalto','unresolved')|list %}
+    <form method="post" action="{{ url_for('finance') }}" class="begin-focus">
+      {{ fields('focus', (pending or case['items'])[0].ref) }}
+      <button>{{ icon('search') }} Review one at a time</button>
+      <span class="hint">{{ pending|length }} unresolved financial citation{{ '' if pending|length == 1 else 's' }}</span>
+    </form>
+    {% endif %}
+    {% endif %}
+    {% if relationships and (case['items'] or case.references) %}
+    <form method="post" class="explorer-actions" action="{{ url_for('finance') }}#case-explorer">
+      {{ fields(none) }}
+      <button class="primary" name="action" value="explore">Explore relationships</button>
+      <button name="action" value="link_log">Link evidence</button>
+      {% if case.links %}<button name="action" value="questions">Open questions</button>{% endif %}
+      <button name="action" value="case_reports">Case reports</button>
+    </form>
+    {% endif %}
+    {% if ref_access %}{% include 'case_references.html' %}{% endif %}
+    {% if case['items'] %}
+    <p class="hint">Compare the filed details before deciding whether a record belongs to the subject of this case.</p>
+    {% if not flow %}
+    <form method="post" action="{{ url_for('finance') }}#connections">
+      {{ fields('connections') }}
+      {% for key in ('source','role','decision') %}<input type="hidden" name="{{ key }}" value="">{% endfor %}
+      <button>View reported connections</button>
+    </form>
+    {% endif %}
+    {% endif %}
+    {% if case['items'] or case.references %}
+    <details class="case-download" id="case-download">
+      <summary>Download private case</summary>
+      {% set saved_count = case['items']|length + case.reference_count|default(0) %}
+      {% set excluded = case['items']|selectattr('decision', 'equalto', 'excluded')|list|length %}
+      <p id="copy-scope"><strong>{{ saved_count }} saved {{ 'item' if case.references else 'citation' }}{{ '' if saved_count==1 else 's' }} · {{ excluded }} excluded</strong>
+        Each file includes the case title, all citations{% if case.references %}, references{% endif %} and decisions, even excluded records. View filters do not apply.</p>
+      <p class="hint">Keep copies private. Changes to access or evidence cannot update downloaded files.</p>
+      {% if case.links %}<p class="hint">Includes the full relationship review history, even excluded links. The notes choice also applies to relationship reasons.</p>{% endif %}
+      <form method="post" action="{{ url_for('finance') }}" autocomplete="off">
+        {{ fields('report') }}
+        <label><input type="checkbox" name="include_notes" value="all"> Include current and earlier review notes</label>
+        <button class="primary" aria-describedby="copy-scope">{{ icon('export') }} Download printable report</button>
+      </form>
+      <form method="post" action="{{ url_for('finance') }}" autocomplete="off">
+        {{ fields('export') }}
+        <label><input type="checkbox" name="full_copy" value="all" required> I understand the full JSON file includes all review notes, including earlier versions.</label>
+        <button aria-describedby="copy-scope">{{ icon('export') }} Export citations (JSON)</button>
+      </form>
+    </details>
+    {% else %}
+    <p class="hint">Choose <strong>Save citation</strong> on a result to add your first record.</p>
+    {% endif %}
+  </div>
+  {% if flow %}{% include 'connections.html' %}{% endif %}
+  {% if case['items']|length > 1 and not flow %}{% include 'case_names.html' %}{% endif %}
+  {% if case_view and case_view.choices %}{{ case_tools(case_view) }}{% endif %}
+  {% for r in case['items'] %}
+  <article class="hit" id="citation-{{ loop.index }}" tabindex="-1">
+    <div class="row saved">
+      <strong>Citation {{ loop.index }}</strong>
+      {% if flow %}<a href="#connections">Back to connections</a>{% endif %}
+      {% if names %}<a href="#case-names">Back to name review</a>{% endif %}
+      <span class="decision {{ r.decision }}">{{ r.decision|capitalize }}</span>
+    </div>
+    {{ citation(r, true) }}
+    {% if r.ref in eligible %}
+      <form method="post" action="{{ url_for('finance') }}#latest-version" class="actions current-check">
+        {{ fields('revisit', r.ref) }}
+        <button>Check current version<span class="sr"> of citation {{ loop.index }}</span></button>
+      </form>
+    {% endif %}
+    {% if r.note %}<p class="note" dir="auto">{{ r.note }}</p>{% endif %}
+    {% if r.reviewed_at|default(none) %}<p class="hint">Reviewed {{ timestamp(r.reviewed_at) }}</p>{% endif %}
+    {% if ui and r.review_history|length > 4 %}
+    <form class="history-link" method="post" action="{{ url_for('finance') }}#prior-reviews">
+      {{ fields('focus', r.ref) }}
+      <button class="text-button">View all {{ r.review_history|length }} earlier reviews<span class="sr"> for citation {{ loop.index }}</span></button>
+    </form>
+    {% else %}
+    {{ history(r, loop.index) }}
+    {% endif %}
+    {% if r.version <= max_reviews %}
+    <details class="review">
+      <summary>Review match<span class="sr"> for citation {{ loop.index }}</span>{% if ui %}<span role="status" data-review-status></span>{% endif %}</summary>
+      {{ review_form(r, loop.index) }}
+    </details>
+    {% else %}
+    <p class="hint">Citation {{ loop.index }} has reached its limit of {{ max_reviews }} reviews.</p>
+    {% endif %}
+    {% if ui %}
+    <form method="post" action="{{ url_for('finance') }}" class="single-action">
+      {{ fields('focus', r.ref) }}
+      <button class="text-button">Review citation {{ loop.index }} on its own</button>
+    </form>
+    {% endif %}
+    <form method="post" action="{{ url_for('finance') }}" class="actions">
+      {{ fields('', r.ref) }}{{ pivot(r) }}
+      {% if labor %}
+      <button class="pivot" name="action" value="follow_name">
+        {{ 'Search campaign records' if r.source=='olms' else 'Search union payees' }}<span class="sr"> for {{ r.name|truncate(100,true,'…',0) }}</span>{{ icon('next') }}
+      </button>
+      {% endif %}
+    </form>
+  </article>
+  {% endfor %}
+</section>
+{% endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ 'Save report evidence' if specialist else 'Case explorer' if explorer else 'Citation review' if focus else 'Financial records' }} · Research Console</title>
+  {% if ui %}
+  <link rel="stylesheet" href="{{ ui.base }}/static/workspace.css">
+  <script defer src="{{ ui.base }}/static/workspace.js"></script>
+  {% endif %}
+  <link rel="stylesheet" href="{{ url_for('finance_css') }}">
+</head>
+<body{% if ui %} class="rc-body"{% endif %}>
+{% if not ui %}
+<a class="skip" href="#main">Skip to research</a>
+<header class="mast">
+  <div class="wrap bar">
+    <a class="brand" href="{{ url_for('home') }}">{{ icon('brand') }} Research Console</a>
+    <nav aria-label="Applications and account">
+      <a href="{{ url_for('home') }}">Applications</a>
+      <a href="{{ manager }}" rel="noreferrer noopener">My apps</a>
+      <a href="{{ manager }}signout" rel="noreferrer noopener">Sign out</a>
+    </nav>
+  </div>
+</header>
+{% endif %}
+{% macro investigation() %}
+<div class="rc-finance{% if results %} compact{% endif %}">
+  <div class="intro row">
+    <div>
+      {% if case_page %}
+      <div class="kicker">Private case</div>
+      <h1><bdi>{{ case.title }}</bdi></h1>
+      {% else %}
+      <h1>{{ 'Financial search' if ui else 'Financial records' }}</h1>
+      {% if not results %}<p>Trace a name {{ 'across Form 990 filings, union reports and Oregon campaign records.' if labor else 'between Form 990 filings and Oregon campaign records.' }}</p>{% endif %}
+      {% endif %}
+    </div>
+    <a class="button" href="#my-cases">{{ icon('folder') }} My cases <span class="count">{{ cases|length }}</span></a>
+  </div>
+  {% if error %}<p class="notice warning" role="alert">{{ error }}</p>{% endif %}
+  {% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
+  {% if case_page %}<details class="new-case" id="find-more"{% if not case['items'] and not case.references or error %} open{% endif %}>
+    <summary>Find financial records for this case</summary>{% endif %}
+  <form class="panel search" role="search" id="search" action="{{ url_for('finance') }}" method="post" autocomplete="off">
+    {{ fields('search') }}
+    <div class="query">
+      <label class="term">{{ 'Name, EIN or union file number' if labor else 'Name or filer EIN' }}
+        <input type="search" name="term" value="{{ '' if source in ('report','counterparty') else term }}" required maxlength="120" placeholder="Person or organization" spellcheck="false" aria-describedby="scope">
+      </label>
+      <label>Source
+        <select name="source">
+          {% for value,label in [('both','990 + campaigns' if labor else 'Both sources'), ('irs',sources.irs), ('cfor',sources.cfor)] %}
+          <option value="{{ value }}"{% if source == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+          {% if labor %}
+          <option value="union"{% if source == 'union' %} selected{% endif %}>Union file number</option>
+          <option value="payee"{% if source in ('payee','counterparty','report') %} selected{% endif %}>Union payee</option>
+          {% endif %}
+        </select>
+      </label>
+      <label>Campaign role
+        <select name="role"{% if lead and source == 'cfor' %} aria-describedby="lead-role-hint"{% endif %}>
+          {% for value,label in roles %}
+          <option value="{{ value }}"{% if role == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button class="primary">{{ icon('search') }} Search records</button>
+    </div>
+    <p class="hint" id="scope">Use the beginning of a filed name. For a nine-digit filer EIN, choose {{ sources.irs }}. The role filter applies only to campaign records.</p>
+    {% if lead and source == 'cfor' %}
+    <p class="hint" id="lead-role-hint">Change only the campaign role to keep your starting record{% if active_year %} and year{% endif %}. To change the spelling or other filters, <a href="#lead-scope">adjust this lead</a>. A new search ends the comparison.</p>
+    {% elif scoped %}<p class="hint">Starting a new search here checks name prefixes across all years. Adjust this lead below.</p>{% endif %}
+    {% if labor %}<p class="hint">For labor filings, choose Union file number (such as 123-456) or Union payee. Match the capitalization of the reported payee name.</p>{% endif %}
+  </form>
+
+  {% if case_page %}</details>{% endif %}
+  <div class="workspace">
+    <div class="research">
+      {% if latest %}{{ revisit(latest) }}{% endif %}
+      {% if results %}
+      <div id="results" class="result-heading">
+        <div class="row">
+          <h2>{{ 'Annual payees on report ' ~ term if source=='report' else 'Reports for this payee signature' if source=='counterparty' else 'Search results' }}</h2>
+          <div class="actions">
+          {% if not scoped and source not in ('report','counterparty') %}
+          <details class="keep-search">
+            <summary>Save search</summary>
+            <form method="post" action="{{ url_for('finance') }}" class="stack" autocomplete="off">
+              {{ fields('save_search') }}
+              <label>Search name<input type="text" name="label" maxlength="80" required value="{{ term[:80] }}" spellcheck="false"></label>
+              <button class="primary">Save search</button>
+            </form>
+          </details>
+          {% endif %}
+          {% if can_back %}
+          <form method="post" action="{{ url_for('finance') }}">
+            {{ fields('back') }}
+            <button class="text-button">{{ icon('back') }} Back to previous results</button>
+          </form>
+          {% endif %}
+          {% if results|length > 1 %}
+            {% for group in results %}<a href="#group-{{ group.source }}">{{ sources[group.source] }}</a>{% endfor %}
+          {% endif %}
+          </div>
+        </div>
+        <p class="hint">These are possible leads. A shared name alone cannot confirm an identity.</p>
+        {% if ui %}{{ related_records(ui) }}{% endif %}
+        {% if scoped %}
+        <div class="lead-scope-notice{{ ' lead-year-notice' if active_year else '' }}{{ ' lead-exact-notice' if exact else '' }}">
+          <div>
+            {% if active_year %}
+            <strong>{{ 'Form 990 tax year' if source=='irs' else 'Campaign year' }} {{ active_year }}</strong>
+            <p>{% if source=='irs' %}Tax years identify reporting periods. Individual payment dates can differ.
+            {% elif exact or role in ('contributor','payee','employer') %}Uses transaction dates, including recorded corrections.
+            {% elif role == 'statement' %}Uses statement effective dates. A statement does not establish tenure.
+            {% else %}Uses transaction dates, including recorded corrections, and statement effective dates. A statement does not establish tenure.
+            {% endif %}Records without the relevant date are excluded.</p>
+            {% endif %}
+            {% if exact %}
+            <b>Exact normalized party · <bdi>{{ term }}</bdi></b>
+            <p>Whole text or name in the order entered. Initials and suffixes can differ. Employer mentions and committee roles are excluded.</p>
+            {% endif %}
+            {% if filed %}
+            <b>Exact filed name · <bdi>{{ term }}</bdi></b>
+            <p>Matches the reported spelling, including case and punctuation. Earlier filings can appear.</p>
+            {% endif %}
+            {% if statement_title %}
+            <b>Recorded role · {{ statement_title }}</b>
+            <p>Checks the title on each matching statement. Expired statements can appear. This does not establish tenure.</p>
+            {% endif %}
+            <p>Save individual citations here. Saved searches use prefixes across all years without a specific committee title.</p>
+          </div>
+          <div class="lead-clear">
+            {% if active_year %}<form method="post" action="{{ url_for('finance') }}#results">
+              {{ fields('clear_year') }}<button>Show all years</button>
+            </form>{% endif %}
+            {% if exact %}<form method="post" action="{{ url_for('finance') }}#results">
+              {{ fields('clear_exact') }}<button>Use name prefixes</button>
+            </form>{% endif %}
+            {% if filed %}<form method="post" action="{{ url_for('finance') }}#results">
+              {{ fields('clear_filed_name') }}<button>Use name prefixes</button>
+            </form>{% endif %}
+            {% if statement_title %}<form method="post" action="{{ url_for('finance') }}#results">
+              {{ fields('clear_statement_title') }}<button>All committee roles</button>
+            </form>{% endif %}
+          </div>
+        </div>
+        {% endif %}
+        {% if lead %}
+        <div class="lead-source">{{ icon('back') }}
+          <div>
+            <p>{{ 'Adjusted search' if 'initial_role' in lead else 'Following a name' }} from {{ 'a saved citation' if lead.case_id else 'a result' }} in {{ sources[lead.source] }}.{% if results[0].records %} Choose a result below to compare the reported details.{% endif %}</p>
+            <details class="lead-refine"{% if error %} open{% endif %}>
+              <summary>{% if mode_choice %}Adjust campaign search{% elif filing_choice %}Adjust Form 990 search{% elif year_choice %}Adjust name{{ ', role' if source=='cfor' else '' }} or year{% else %}Try another spelling{{ ' or campaign role' if source == 'cfor' else '' }}{% endif %}</summary>
+              <p id="lead-scope">
+                {% if mode_choice %}Prefixes can find different name orders, employers and committee roles. Exact matching checks one transaction party at a time. It can ignore middle initials and suffixes.
+                {% elif filing_choice %}Name prefixes check selected spellings. Exact filed name keeps the capitalization, punctuation and word order you enter. Check earlier returns separately from the current one.
+                {% elif source == 'cfor' %}Campaign searches try name prefixes and different name orders. Initials and suffixes can differ. Employer mentions carry no attributed payment. Committee statements can include expired roles.
+                {% elif source == 'payee' %}Use the beginning of a union payee name with the exact capitalization as filed. Only annual payees are included.
+                {% else %}Try a shorter name prefix. Form 990 searches check selected capitalizations and name variants, including earlier filings. A filer EIN identifies the nonprofit.
+                {% endif %}
+                {% if not year_choice %}All available years are in scope. {% endif %}This replaces the current results and keeps your starting record.
+              </p>
+              {% if year_choice %}
+              <p id="lead-year-help">Leave the year blank for all years. Enter 1900 to 2099 for
+                {% if source == 'cfor' %}a transaction or statement effective year. A role can continue beyond that year.
+                {% else %}a Form 990 tax year. A tax year can span two calendar years.{% endif %}</p>
+              {% endif %}
+              <form method="post" action="{{ url_for('finance') }}" autocomplete="off">
+                {{ fields('refine_lead') }}
+                <label>Name to try<input name="spelling" type="search" value="{{ term }}" required minlength="2" maxlength="120" spellcheck="false" aria-describedby="lead-scope"></label>
+                {% if mode_choice %}
+                <label>Match<select name="party_mode" aria-describedby="lead-scope">
+                  <option value="prefix"{% if not exact %} selected{% endif %}>Name prefix</option>
+                  <option value="exact"{% if exact %} selected{% endif %}>Exact normalized party</option>
+                </select></label>
+                {% elif filing_choice %}
+                <label>Match<select name="filing_mode" aria-describedby="lead-scope">
+                  <option value="prefix"{% if not filed %} selected{% endif %}>Name prefix</option>
+                  <option value="filed"{% if filed %} selected{% endif %}>Exact filed name</option>
+                </select></label>
+                {% endif %}
+                {% if source == 'cfor' %}
+                  <label>Campaign role<select name="campaign_role">
+                    {% for value,label in roles %}<option value="{{ value }}"{% if not statement_title and role == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                    {% if titles %}
+                    <optgroup label="Specific committee roles">
+                      {% for title in titles %}<option value="statement:{{ title }}"{% if title == statement_title %} selected{% endif %}>{{ title }}</option>{% endfor %}
+                    </optgroup>
+                    {% endif %}
+                  </select></label>
+                {% else %}<input type="hidden" name="campaign_role" value="">{% endif %}
+                {% if year_choice %}
+                <label class="lead-year">{{ 'Tax year' if source=='irs' else 'Campaign year' }}
+                  <input name="lead_year" type="text" inputmode="numeric" pattern="(19|20)[0-9]{2}"
+                    placeholder="All years" value="{{ active_year or '' }}" aria-describedby="lead-year-help">
+                </label>
+                {% endif %}
+                <button>Update results</button>
+              </form>
+            </details>
+            {% if 'initial_role' in lead %}
+              <form method="post" action="{{ url_for('finance') }}">
+                {{ fields('reset_lead') }}
+                <button class="text-button">Restore original search</button>
+              </form>
+            {% endif %}
+          </div>
+        </div>
+        {% endif %}
+        {% if case %}<a class="label current" href="#my-cases">{{ icon('save') }} Saving to {{ case.title }}</a>{% endif %}
+      </div>
+      {% if matched_fields %}
+      <section id="lead-comparison" class="panel group" aria-labelledby="lead-title" tabindex="-1">
+        <div class="group-title">
+          <div class="kicker">Follow a name</div>
+          <h2 id="lead-title">Compare with the starting record</h2>
+          <p class="hint">Highlighted values differ. A dash means no value is shown. Dates and amounts can describe different events. Comparing records makes no match decision.</p>
+          <a href="#{{ matched_fields.result }}">Return to this result</a>
+          <table class="comparison-table">
+            <caption class="sr">Starting record and selected search result</caption>
+            <thead><tr>
+              <th scope="col">Field</th>
+              <th scope="col">{{ 'Saved citation' if lead.case_id else 'Starting record' }}</th>
+              <th scope="col">Selected result</th>
+            </tr></thead>
+            <tbody>
+              {% for row in matched_fields.rows %}
+              <tr class="comparison-row{% if row.different %} differing{% endif %}">
+                <th scope="row">{{ row.label }}{% if row.different %}<span class="sr"> · Values differ</span>{% endif %}</th>
+                <td><bdi>{{ row.left }}</bdi></td><td><bdi>{{ row.right }}</bdi></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% if error %}<p class="notice warning" role="alert">{{ error }}</p>{% endif %}
+          {% if matched_fields.present %}
+          <p role="status">Selected result saved in <bdi>{{ case.title }}</bdi> as <a href="#citation-{{ matched_fields.present }}">citation {{ matched_fields.present }}</a>.</p>
+          {% else %}
+          <p class="hint">Save only the selected result. New citations start unresolved. Review the match separately in your private case.{% if not case %} After saving, you can add the starting record to the same case.{% endif %}</p>
+          {% if case or cases %}
+          <form method="post" action="{{ url_for('finance') }}#lead-comparison" class="stack">
+            {{ fields('save_compared') }}
+            <input type="hidden" name="selected" value="{{ matched_fields.selected }}">
+            {% if case %}
+            <p id="comparison-destination">Private case · <bdi>{{ case.title }}</bdi></p>
+            {% else %}
+            {{ destination(cases) }}
+            {% endif %}
+            <button class="primary"{% if case %} aria-describedby="comparison-destination"{% endif %}>{{ icon('save') }} Save selected result</button>
+          </form>
+          {% endif %}
+          {% if not case %}
+          <details class="new-case"{% if not cases %} open{% endif %}>
+            <summary>Save to a new private case</summary>
+            <form method="post" action="{{ url_for('finance') }}#lead-comparison" class="stack" autocomplete="off">
+              {{ fields('new_compared') }}
+              <input type="hidden" name="selected" value="{{ matched_fields.selected }}">
+              {{ new_title() }}
+              <button class="primary">Create case and save selected result</button>
+            </form>
+          </details>
+          {% endif %}
+          {% endif %}
+          {% if case %}
+          {% if matched_fields.saved_start %}
+          <p role="status">Starting record saved in <bdi>{{ case.title }}</bdi> as <a href="#citation-{{ matched_fields.saved_start }}">citation {{ matched_fields.saved_start }}</a>.</p>
+          {% elif matched_fields.origin_proof %}
+          <form method="post" action="{{ url_for('finance') }}#lead-comparison" class="stack">
+            {{ fields('save_origin') }}
+            <input type="hidden" name="origin_proof" value="{{ matched_fields.origin_proof }}">
+            <p class="hint" id="starting-destination">The starting record is not saved in <bdi>{{ case.title }}</bdi>. Saving it adds an unresolved citation without linking the records.</p>
+            <button aria-describedby="starting-destination">{{ icon('save') }} Save starting record</button>
+          </form>
+          {% endif %}
+          {% endif %}
+        </div>
+      </section>
+      {% endif %}
+      {% if screening %}{% include 'payee_screen.html' %}{% endif %}
+      {% if comparison %}
+      <section class="panel group amendments" id="versions" aria-labelledby="version-title" tabindex="-1">
+        <div class="group-title">
+          <div class="kicker">Original transaction {{ comparison.original }}</div>
+          <h2 id="version-title">Amendment history</h2>
+          {% if message %}<p class="notice">{{ message }}</p>{% endif %}
+          <p class="hint">These {{ comparison.versions|length }} versions describe one transaction. Read from newest to oldest. Superseded amounts are historical and must not be added to the current amount.</p>
+          <a href="#group-cfor">Return to search results</a>
+        </div>
+        {% for version in comparison.versions %}
+        <article class="hit version{% if version.active %} effective{% endif %}">
+          <div class="row">
+            <strong>{{ 'Current filing' if version.active else version.fields['Version'] }} · {{ version.key }}</strong>
+            <span class="hint">Filed {{ version.fields.get('Filed date') or 'date unavailable' }}</span>
+          </div>
+          {{ citation(version) }}
+          {% if not version.active %}
+          <p class="difference"><strong>Changes in the next version</strong><br>{{ version.fields['Changes in next version']|capitalize }}</p>
+          <details class="save">
+            <summary>{{ icon('save') }} Save historical citation</summary>
+            <form class="stack" method="post" action="{{ url_for('finance') }}#versions" autocomplete="off">
+              {{ fields('save_version', comparison.anchor) }}
+              <input type="hidden" name="version_ref" value="{{ version.version_ref }}">
+              {% if not case %}{{ new_title() }}{% endif %}
+              <button class="primary">{{ 'Save to ' + case.title if case else 'Create case and save' }}</button>
+            </form>
+          </details>
+          {% endif %}
+        </article>
+        {% endfor %}
+      </section>
+      {% endif %}
+      {% for group in results %}
+      <section id="group-{{ group.source }}" class="panel group" aria-labelledby="heading-{{ group.source }}">
+        <div class="group-title">
+          <div class="row">
+            <h2 id="heading-{{ group.source }}">{{ badge(group.source) }}</h2>
+            {% if group.records %}
+            <span class="hint">Showing {{ group.offset + 1 }}–{{ group.offset + group.records|length }}{% if group.more %} · More available{% endif %}</span>
+            {% endif %}
+          </div>
+          {% if group.scope %}<p class="hint">{{ group.scope }}</p>{% endif %}
+          {% if group.screen_ref and not screening %}
+          <form method="post" action="{{ url_for('finance') }}#payee-screen" class="screen-start">
+            {{ fields('payee_screen') }}
+            <input type="hidden" name="page_ref" value="{{ group.screen_ref }}">
+            <button aria-describedby="screen-limits">{{ icon('search') }} Check campaign payees</button>
+            <span class="hint" id="screen-limits">Search up to three distinct contractor names from this page. {% if active_year %}Campaign payee searches cover all years.{% else %}You’ll see possible leads for review.{% endif %}</span>
+          </form>
+          {% endif %}
+          {% if group.source=='olms' %}<p class="hint">U.S. Department of Labor · OLMS. Annual payees exclude code 503. A payee listing alone cannot establish a contract or a person's identity.</p>{% endif %}
+          {% if group.error %}<p class="notice warning" role="alert">{{ group.error }}</p>
+          {% elif not group.records %}{{ empty_results(group) }}{% endif %}
+        </div>
+        {% for r in group.records %}
+        {% set target = url_for('finance') ~ '#result-' ~ group.source ~ '-' ~ loop.index %}
+        <article class="hit" id="result-{{ group.source }}-{{ loop.index }}" tabindex="-1">
+          {% if feedback and feedback.ref == r.ref %}
+          <p class="notice saved-result" role="status">{{ 'Saved' if feedback.added else 'Already saved' }} in <bdi>{{ case.title }}</bdi>. <a href="#citation-{{ feedback.number }}">Review citation {{ feedback.number }}</a></p>
+          {% endif %}
+          {{ citation(r) }}
+          {% if r.reason %}<p class="match-reason"><bdi>{{ r.reason }}</bdi></p>{% endif %}
+          <div class="actions">
+            {% if group.candidates %}
+            <form method="post" action="{{ url_for('finance') }}#lead-comparison">
+              {{ fields('compare_lead') }}
+              <input type="hidden" name="candidate" value="{{ group.candidates[loop.index0] }}">
+              <button class="lead-button">Compare with starting record<span class="sr"> for {{ r.name }}</span></button>
+            </form>
+            {% endif %}
+            <form class="actions" method="post" action="{{ url_for('finance') }}">
+              {{ fields('', r.ref) }}
+              {{ pivot(r) }}
+              {% if r.compare %}<button name="action" value="history" formaction="{{ url_for('finance') }}#versions">Compare amendments<span class="sr"> for transaction {{ r.key }}</span></button>{% endif %}
+              {% if case %}<button name="action" value="save" formaction="{{ target }}">{{ icon('save') }} Save citation<span class="sr"> for {{ sources[group.source] }} result {{ group.offset + loop.index }}</span> to <bdi>{{ case.title }}</bdi></button>{% endif %}
+            </form>
+            {% if labor %}
+            <form class="actions labor-actions" method="post" action="{{ url_for('finance') }}">
+              {{ fields('follow', r.ref) }}
+              {% if r.source != 'olms' %}
+                <button name="target" value="payee">Search union payees</button>
+              {% else %}
+                <button name="target" value="cfor">Search campaign records</button>
+                {% if r.role=='union report' %}
+                  <button name="target" value="report">View annual payees</button>
+                {% else %}
+                  <button name="target" value="union">Union filings</button>
+                  {% if 'Counterparty ID' in dict(r.details) and source!='counterparty' %}
+                  <button name="target" value="counterparty">Follow this payee</button>
+                  {% endif %}
+                {% endif %}
+              {% endif %}
+            </form>
+            {% endif %}
+            {% if not case %}
+            {% set choosing = choice and choice.ref == r.ref %}
+            <details class="save"{% if choosing %} open{% endif %}>
+              <summary>{{ icon('save') }} Save citation<span class="sr"> for {{ sources[group.source] }} result {{ group.offset + loop.index }}</span></summary>
+              {% if cases %}
+              <form class="stack" method="post" action="{{ target }}" autocomplete="off">
+                {% if choosing %}
+                  {{ fields('place_in_case', r.ref) }}
+                  <input type="hidden" name="selection" value="{{ choice.proof }}">
+                  {{ destination(cases) }}
+                  {% if error %}<p class="notice warning" role="alert">{{ error }}</p>{% endif %}
+                  <button class="primary">Save to selected case</button>
+                {% else %}
+                  {{ fields('choose_destination', r.ref) }}
+                  <button>Choose existing case</button>
+                {% endif %}
+              </form>
+              {% endif %}
+              <form class="stack" method="post" action="{{ target }}" autocomplete="off">
+                {{ fields('save', r.ref) }}{{ new_title() }}
+                <button class="primary">Create case and save</button>
+              </form>
+            </details>
+            {% endif %}
+          </div>
+        </article>
+        {% endfor %}
+        {% if group.more %}
+        <form class="more" method="post" action="{{ url_for('finance') }}">
+          {{ fields('more') }}
+          <input type="hidden" name="target" value="{{ group.source }}">
+          <button>Next {{ sources[group.source] }} records {{ icon('next') }}</button>
+        </form>
+        {% endif %}
+      </section>
+      {% endfor %}
+      {% else %}
+      {% if can_back %}
+      <form method="post" action="{{ url_for('finance') }}">
+        {{ fields('back') }}
+        <button class="text-button">{{ icon('back') }} Back to previous results</button>
+      </form>
+      {% endif %}
+      {% if case %}
+      {{ evidence(case) }}
+      {% if ui %}{{ related_records(ui) }}{% endif %}
+      {% else %}
+      <section class="panel start">
+        <h2>Where to start</h2>
+        <div class="guide">
+          {{ badge('irs') }}
+          <div>
+            <h3>Nonprofit contractors and officers</h3>
+            <p>Find a contractor or officer by name, or look up a nonprofit by EIN. Choose <strong>Search {{ 'campaign records' if ui else 'CFOR' }}</strong> to check the same name in Oregon records.</p>
+          </div>
+        </div>
+        <div class="guide">
+          {{ badge('cfor') }}
+          <div>
+            <h3>Campaign activity</h3>
+            <p>Look for contributions, payments or committee roles. Choose <strong>Search {{ 'IRS filings' if ui else 'IRS990' }}</strong> on a result to follow the name back to nonprofit filings.</p>
+          </div>
+        </div>
+      </section>
+      {% endif %}
+      {% endif %}
+      {% if results %}<a class="top" href="#search">Return to search ↑</a>{% endif %}
+    </div>
+
+    <aside id="my-cases" aria-labelledby="cases-title">
+      <div class="panel cases">
+        <div class="row">
+          <h2 class="label" id="cases-title">{{ icon('folder') }} My cases</h2>
+          <span class="label private">{{ icon('lock') }} Private</span>
+        </div>
+        {% if not cases %}
+        <p class="hint">Save a citation from either source to start a case. Keep supporting and conflicting evidence together.</p>
+        {% else %}
+        <ul class="case-list">
+          {% for item in cases %}
+          <li>
+            <form action="{{ url_for('finance') }}" method="post">
+              {% if case and item.id == case.id %}
+              {{ fields('close') }}
+              <div class="active-case">
+                <div><strong>{{ item.title }}</strong><small>Open · {{ item.count + item.reference_count|default(0) }} saved</small></div>
+                <button class="text-button">Close<span class="sr"> {{ item.title }}</span></button>
+              </div>
+              {% else %}
+              {{ fields('open') }}
+              <input type="hidden" name="case_id" value="{{ item.id }}">
+              <button class="case-link">
+                <span>{{ item.title }}<small>{{ item.count + item.reference_count|default(0) }} saved</small></span>{{ icon('next') }}
+              </button>
+              {% endif %}
+            </form>
+          </li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        <details class="new-case"{% if not cases %} open{% endif %}>
+          <summary>Create a case</summary>
+          <form class="stack" action="{{ url_for('finance') }}" method="post" autocomplete="off">
+            {{ fields('create') }}{{ new_title() }}
+            <button class="primary">Create case</button>
+          </form>
+        </details>
+      </div>
+      <section class="panel cases" id="saved-searches">
+        <div class="row"><h2 class="label">{{ icon('save') }} Saved searches</h2>
+          {% if ui %}<a href="{{ ui.link('saved') }}">View all</a>{% endif %}
+        </div>
+        {% if not saved_searches %}
+        <p class="hint">{% if scoped %}Save a name prefix across all years without a specific committee title.{% else %}Choose Save search above your results to run the same criteria later.{% endif %}</p>
+        {% else %}
+        <ul class="case-list">
+        {% for item in (saved_searches[:3] if ui else saved_searches) %}{{ search_link(item) }}{% endfor %}
+        </ul>
+        {% endif %}
+      </section>
+      {% if case and results %}{{ evidence(case) }}{% endif %}
+      {% if flow and flow.rows %}
+      <section class="panel cases flow-index" aria-labelledby="flow-index-title">
+        <h2 class="label" id="flow-index-title">Jump to evidence</h2>
+        <p class="hint">Citations in the current view</p>
+        <ol class="case-list">
+          {% for row in flow.rows %}
+          <li><a href="#citation-{{ row.citation.number }}"><span>{{ row.citation.number }}</span>
+            <div><bdi>{{ row.label }}</bdi><small>{{ row.citation.source }} · {{ row.citation.role }}</small></div>
+          </a></li>
+          {% endfor %}
+        </ol>
+        <a href="#connections">Review filters ↑</a>
+      </section>
+      {% endif %}
+      {% if case_page %}<a class="top" href="#find-more">Return to case ↑</a>{% else %}<a class="top" href="#search">Return to search ↑</a>{% endif %}
+    </aside>
+  </div>
+</div>
+{% endmacro %}
+{% macro search_link(item) %}
+  <li>
+    <form action="{{ url_for('finance') }}" method="post">
+      {{ fields('run_search') }}
+      <input type="hidden" name="search_id" value="{{ item.id }}">
+    <button class="case-link"><span>{{ item.label }}<small>{{ sources.get(item.source,'990 + campaigns' if labor else 'Both sources') }}{% if item.source in ('cfor','both') %} · {{ dict(roles)[item.role] }}{% endif %}</small></span>{{ icon('next') }}</button>
+    </form>
+    {% if not ui %}
+    <details><summary>Remove</summary>
+      <form method="post" action="{{ url_for('finance') }}">
+        {{ fields('remove_search') }}<input type="hidden" name="search_id" value="{{ item.id }}">
+        <label><input type="checkbox" name="confirm" value="remove" required>Remove this saved search</label>
+        <button>Confirm removal</button>
+      </form>
+    </details>
+    {% endif %}
+  </li>
+{% endmacro %}
+{% if ui %}
+{% from "unified/frame.html" import frame %}
+{% call frame(ui,'cases' if explorer or specialist or case_page or focus else 'finance','Save report evidence' if specialist else 'Case explorer' if explorer else 'Review citations' if focus else 'Private case' if case_page else 'Financial search') %}
+  {% if specialist %}{% include 'specialist_save.html' %}{% elif explorer %}{% include 'case_explorer.html' %}{% elif focus %}{% include 'citation_review.html' %}{% else %}{{ investigation() }}{% endif %}
+{% endcall %}
+{% else %}
+<main class="wrap" id="main">{{ investigation() }}</main>
+<footer class="wrap">
+  <span>{{ icon('lock') }} Access managed by User Manager</span>
+  <a href="{{ manager }}account" rel="noreferrer noopener">My account</a>
+</footer>
+{% endif %}
+</body>
+</html>

@@ -1,0 +1,46 @@
+<div class="rc-finance" id="save-result">
+  <div class="intro">
+    <div class="kicker">Private evidence</div>
+    <h1>Save report evidence</h1>
+    <p>Review this observation, then choose one private case. Your original report is still open.</p>
+  </div>
+  <div class="result-columns">
+    <section class="panel rx-block">
+      <div class="rx-source">{{ ref_access.labels[specialist.source] }}</div>
+      <h2 dir="auto">{{ specialist.title }}</h2>
+      <p>{{ specialist.detail }}</p>
+      <div class="rx-check">
+        <h3>Source record</h3>
+        <p>{{ specialist.locator }}</p>
+        <p>{{ specialist.version }}</p>
+        <p>Report viewed · {{ timestamp(specialist.observed) }}</p>
+      </div>
+      <p class="hint">You are saving the displayed summary as a dated reference. The full row, report filters and original file stay out of the case. Results may overlap with saved citations. Do not add them together.</p>
+    </section>
+    <section class="panel rx-block">
+      <h2>Choose a destination</h2>
+      <p class="hint">Confirm within three minutes and before the report selection expires. A saved reference requires continued access to its source.</p>
+      {% if destinations %}
+      <form method="post" action="{{ url_for('finance') }}#case-references" autocomplete="off">
+        {{ fields('save_specialist') }}
+        <label>Existing private case
+          <select name="case_id" required>
+            <option value="" selected disabled>Choose a case</option>
+            {% for entry in destinations %}
+            <option value="{{ entry.id }}">{{ entry.title }} · {{ entry.count + entry.reference_count|default(0) }} saved{% if entry.updated_at %} · {{ entry.updated_at[:10] }}{% endif %}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <button class="primary">{{ icon('save') }} Save to case</button>
+      </form>
+      {% else %}<p>No private cases are available. You can start one below.</p>{% endif %}
+      <form method="post" action="{{ url_for('finance') }}#case-references" autocomplete="off">
+        {{ fields('new_specialist') }}{{ new_title() }}
+        <button class="{{ 'primary' if not destinations else '' }}">{{ icon('plus') }} Create case and save</button>
+      </form>
+      <form method="post" action="{{ url_for('finance') }}">
+        {{ fields('cancel_specialist') }}<button class="text-button">Cancel</button>
+      </form>
+    </section>
+  </div>
+</div>

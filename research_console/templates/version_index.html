@@ -1,0 +1,27 @@
+{% if version_groups %}
+{% set linked = version_links|default(false) %}
+<div class="group-title repeat-references">
+  <h3>Check for double counting</h3>
+  <p class="hint guide">These campaign records appear in case order. The saved versions may be incomplete.
+    Each status applies to its saved release. Review decisions apply to individual citations.
+    Do not add their amounts together.</p>
+  {% for group in version_groups %}
+  <p><strong>Citations {{ group.numbers|join(', ') }} share campaign filer {{ group.filer }} and original transaction {{ group.original }}.</strong></p>
+  <ul>
+    {% for entry in group.rows %}
+    <li>
+      <p>
+        {% if linked %}<a href="#citation-{{ entry.number }}">Citation {{ entry.number }}</a>{% else %}<strong>Citation {{ entry.number }}</strong>{% endif %}
+        · Transaction {{ entry.transaction }} · <bdi>{{ entry.name }}</bdi> · {{ entry.role|capitalize }}
+        · Review {{ entry.decision }}<br>
+        Transaction date · <bdi>{{ entry.when or 'Unreported' }}</bdi>{% if entry.corrected %} (corrected){% endif %}
+        · Release <bdi>{{ entry.release }}</bdi> · <bdi>{{ entry.status }}</bdi>
+        {% if entry.effective != entry.transaction %}· Effective transaction {{ entry.effective }}{% endif %}
+        {% if entry.conflict %}<br><strong>Saved records disagree within this release. Verify the source before relying on a version.</strong>{% endif %}
+      </p>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endfor %}
+</div>
+{% endif %}

@@ -1,0 +1,55 @@
+.rc-body .rc-page .rc-finance {
+  --navy:var(--rc-ink); --ink:var(--rc-ink); --muted:var(--rc-sub); --accent:var(--rc-teal);
+  --line:var(--rc-line); --tint:#e6f5f1; --pad:clamp(16px,1.7vw,24px);
+  font:15px/1.5 var(--rc-sans); background:transparent; padding:0;
+  & .intro { margin-bottom:22px }
+  & h1 { font:650 clamp(25px,2.1vw,33px)/1.25 var(--rc-display); letter-spacing:-.035em }
+  & .intro p { font-size:15px; margin-top:6px }
+  & .panel { box-shadow:var(--rc-glow) }
+  & .search { border-top:1px solid var(--line); margin-bottom:22px }
+  & .button, & button { padding:10px 14px; line-height:1.3; min-height:39px; font-weight:600; font-size:14px }
+  & input:not([type=hidden],[type=radio],[type=checkbox]), & select, & textarea, & .query button {
+    font-size:15px; min-height:44px; padding:10px 12px
+  }
+  & input, & select, & textarea, & .button { border-color:#bdcbd5 }
+  & .query { grid-template-columns:minmax(140px,1fr) 175px 172px auto; gap:14px }
+  & .workspace { grid-template-columns:minmax(0,1fr) minmax(270px,31%); gap:20px }
+  & .hit { padding:20px var(--pad) }
+  & .text-button, & .case-link { padding:7px 0 }
+  & .guide { grid-template-columns:152px 1fr }
+  & .guide .badge { white-space:nowrap }
+  & .group-title .badge { font-size:15px }
+  & .keep-search { align-self:flex-start }
+  & .keep-search[open] { flex-basis:100%; max-width:380px }
+  & .keep-search form { margin-bottom:12px }
+  & .keep-search form .primary { justify-self:start }
+  & .stack { max-width:100% }
+  & [data-review-status].warning { padding:9px 12px; border-left:3px solid currentColor; font-weight:600 }
+  & .facts dl { margin:4px 0 14px }
+  & .actions { gap:9px }
+  & #my-cases { min-width:0 }
+  & .cases { padding:19px 20px }
+  & .cases .row { gap:8px }
+  & .cases .label { font-size:16px }
+  & .cases .private { font-size:12px }
+  & .case-list { margin-top:12px }
+  & .case-list small { font-size:13px }
+  & .top { margin-top:16px }
+}
+@media(max-width:1170px) {
+  .rc-body .rc-page .rc-finance .query { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto }
+  .rc-body .rc-page .rc-finance .term { grid-column:1/-1 }
+  .rc-body .rc-page .rc-finance .guide { grid-template-columns:minmax(0,1fr); justify-items:start; gap:10px }
+}
+@media(max-width:1090px) and (min-width:981px),(max-width:780px) {
+  .rc-body .rc-page .rc-finance .workspace { grid-template-columns:minmax(0,1fr) }
+}
+@media(max-width:630px) {
+  .rc-body .rc-page .rc-finance .query { grid-template-columns:minmax(0,1fr); gap:12px }
+  .rc-body .rc-page .rc-finance .intro { align-items:flex-start; margin-bottom:14px }
+  .rc-body .rc-page .rc-finance .intro .button { padding:7px 10px }
+}
+@media print {
+  .rc-body .rc-page .rc-finance .workspace { display:block }
+  .rc-body .rc-page .rc-finance .cases { display:none }
+}

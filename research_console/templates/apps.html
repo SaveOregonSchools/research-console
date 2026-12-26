@@ -1,0 +1,78 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import icon, csrf with context %}
+{% block title %}Applications{% endblock %}
+{% block content %}
+<div class="app-header">
+  <div class="intro">
+    <div class="eyebrow">App directory</div>
+    <h1>Applications</h1>
+    {% if manager_only %}
+    <p>Use My apps in User Manager to see the applications you can open.</p>
+    {% else %}
+    <p>Opening an app keeps your search terms and case details here.</p>
+    {% endif %}
+  </div>
+  {% if manager_links %}
+  <aside class="panel app-account" aria-label="User Manager">
+    <h2>{{ icon('lock') }} User Manager</h2>
+    <ul>
+      {% for key, label in [('home','My apps'),('account','My account'),('signout','Sign out')] %}
+      <li><a href="{{ manager_links[key] }}" rel="noreferrer noopener">{{ label }}</a></li>
+      {% endfor %}
+    </ul>
+  </aside>
+  {% endif %}
+</div>
+
+{% if not available and not manager_only %}
+<section class="panel spaced">
+  <h2>App directory unavailable</h2>
+  <p>{% if manager_links %}Use My apps in User Manager to check your current access.{% else %}Try again later or contact your administrator.{% endif %}</p>
+</section>
+{% elif available and not groups %}
+<section class="panel spaced">
+  <h2>No apps available</h2>
+  <p>There are no apps to open from this directory for your account.</p>
+</section>
+{% else %}
+{% if new_tabs %}<p class="hint app-tab-note">Apps open in a new tab.</p>{% endif %}
+{% for group, tiles in groups.items() %}
+<section class="spaced" aria-labelledby="group-{{ loop.index }}">
+  <h2 class="sectiontitle" id="group-{{ loop.index }}">{{ group }}</h2>
+  <div class="app-grid">
+    {% for tile in tiles %}
+    <article class="panel app-tile">
+      <div class="row">
+        <h3>{{ tile.name }}</h3>
+        <span class="state"><span class="sr">App role </span>{{ tile.role }}</span>
+      </div>
+      <p>{{ tile.description }}</p>
+      <form class="row" method="post" action="{{ url_for('open_app', app_id=tile.app_id) }}"{% if new_tabs %} target="_blank" rel="noopener"{% endif %}>
+        {{ csrf() }}
+        <input type="hidden" name="proof" value="{{ tile.proof }}">
+        <span class="hint">Launch only</span>
+        <button type="submit">Open<span class="sr"> {{ tile.name }}{% if new_tabs %} in a new tab{% endif %}</span>{{ icon('arrow') }}</button>
+      </form>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+{% endif %}
+
+{% if available and admin_actions %}
+<section class="panel spaced app-admin">
+  <h2>Administration</h2>
+  <p>Manage access in User Manager.</p>
+  <div class="actions">
+    {% for item in admin_actions %}
+    <form method="post" action="{{ url_for('manage', section=item.key) }}">
+      {{ csrf() }}
+      <input type="hidden" name="proof" value="{{ item.proof }}">
+      <button type="submit">{{ item.label }} {{ icon('arrow') }}</button>
+    </form>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

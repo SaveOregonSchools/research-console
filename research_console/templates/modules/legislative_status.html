@@ -1,0 +1,25 @@
+<section class="mh-panel rc-section mh-sheet" data-legislative-status aria-labelledby="mh-jobs">
+  <h2 id="mh-jobs">Collection status across all sessions</h2>
+  {% if not collection_status %}
+  <p class="mh-warning" role="status">Collection status is unavailable for this publication. Check run history before queuing work.</p>
+  {% else %}
+  {% set info = collection_status %}
+  {% if info.stale %}<p class="mh-warning" role="status">The last source check is over five minutes old. These counts may have changed.</p>{% endif %}
+  <p>Archive captured {{ info.captured }}. Last successful source check {{ info.checked }}.</p>
+  <p class="rc-quiet">These are recorded run states. A running entry does not establish that a worker is still active. Check the latest run before starting another.</p>
+  {% for title, fields in [
+    ('Collection runs', [('queued','Queued'), ('running','Running'), ('paused','Paused'), ('interrupted','Interrupted'),
+                        ('failed','Failed'), ('canceled','Canceled'), ('completed_with_errors','Completed with errors'), ('completed','Completed')]),
+    ('Unresolved records', [('errors_retryable','Retryable errors'), ('errors_nonretryable','Other errors'),
+                          ('anomalies_material','Anomalies affecting completeness'), ('anomalies_other','Other anomalies')])
+  ] %}
+  <h3 class="rc-section">{{ title }}</h3>
+  <dl class="mh-facts">
+    {% for field, label in fields %}
+    <div><dt>{{ label }}</dt><dd>{{ info.counts[field] }}</dd></div>
+    {% endfor %}
+  </dl>
+  {% endfor %}
+  <p class="rc-quiet">An error record can describe several attempts. Run counts include historical work. Open a session or measure and choose Review collection for its run history and unresolved issues.</p>
+  {% endif %}
+</section>

@@ -1,0 +1,23 @@
+{% from 'ui.html' import icon, csrf with context %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% block title %}Research{% endblock %} · Research Console</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='console.css') }}">
+</head>
+<body>
+<a href="#content" class="skip">Skip to content</a>
+<header class="mast"><div class="wrap bar">
+  <a class="brand" href="{{ url_for('home') }}">{{ icon('logo') }}Research Console</a>
+  <nav aria-label="Primary">
+    {% for route, label in [('home','Research'),('cases','My cases'),('directory','Sources'),('apps','Apps')] %}
+      <a href="{{ url_for(route) }}" {% if request.endpoint==route or route=='home' and request.endpoint in ('results','record') or route=='cases' and request.path.startswith('/cases/') %}aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <div class="account"><span class="live"></span>Signed in · {{ g.actor.role }}</div>
+</div></header>
+<main id="content" class="wrap" tabindex="-1">{% block content %}{% endblock %}</main>
+<footer class="wrap"><span>{{ icon('lock') }} Private workspace</span><span>Fictional records only · No live connections</span></footer>
+</body></html>

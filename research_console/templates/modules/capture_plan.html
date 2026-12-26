@@ -1,0 +1,45 @@
+<details data-capture-plan hidden>
+  <summary>Plan a collection</summary>
+  <p>Draft one target at a time. Nothing here starts a job, checks a provider or reserves funds. Opening a collection form leaves these fields behind.</p>
+  <div class="mh-line">
+    <label>Collection method
+      <select data-plan-method autocomplete="off">
+        {% for link, label in ([method_link] if method_link else collection_methods) %}
+        <option value="{{ label }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label><span data-plan-unit>Result limit</span>
+      <input type="number" step="1" data-plan-limit autocomplete="off" required>
+    </label>
+    <label class="mh-reason"><span data-plan-label>Public target</span>
+      <textarea rows="2" data-plan-target autocomplete="off" spellcheck="false" maxlength="240" required></textarea>
+      <small>Use one line. Leave out credentials, private notes and case identifiers.</small>
+    </label>
+  </div>
+  <p data-plan-guidance class="rc-quiet"></p>
+  <div class="mh-line">
+    <label>Review date
+      <input type="date" data-plan-date autocomplete="off">
+      <small>Optional reminder in your notes. No schedule is created.</small>
+    </label>
+    <label>Spending or quota limit
+      <input data-plan-budget maxlength="80" autocomplete="off" spellcheck="false">
+      <small>Optional planning note. Confirm pricing and remaining quota separately before submitting.</small>
+    </label>
+  </div>
+  <div class="mh-line">
+    <button type="button" class="rc-btn" data-plan-build>Prepare plan</button>
+    <button type="button" class="rc-btn rc-ghost" data-plan-clear>Clear plan</button>
+  </div>
+  <div data-plan-result hidden>
+    <div class="mh-line">
+      <label class="mh-reason">Collection plan
+        <textarea rows="10" data-plan-output readonly autocomplete="off" spellcheck="false"></textarea>
+      </label>
+      <button type="button" class="rc-btn rc-ghost" data-plan-copy>Copy plan</button>
+    </div>
+    <p class="rc-quiet">Only copy to a trusted destination. Clearing this page leaves any clipboard copy intact.</p>
+  </div>
+  <p class="rc-quiet" role="status" data-plan-status></p>
+</details>

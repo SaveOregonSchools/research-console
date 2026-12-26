@@ -1,0 +1,74 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import facts, searchbox, recordlink with context %}
+{% block title %}Record {{ rec.key }}{% endblock %}
+{% block content %}
+<a href="{{ url_for('results',token=back,_anchor='hit-'+rec.key) if back else url_for('home') }}">{{ icon('back') }} {{ 'Back to results' if back else 'Research' }}</a>
+<div class="intro compact spaced">
+  <div class="eyebrow">{{ directory[rec.source].title }} · {{ rec.key }} · Release {{ rec.release }}</div>
+  <h1>{{ rec.name }}</h1>
+  <p>Review the filed details, then search another source or save the record.</p>
+</div>
+<div class="comparison">
+  <section class="panel facts">
+    {{ facts(rec) }}
+    {% if original %}
+      <details>
+        <summary>{{ 'Filing details and original position' if rec.source=='irs' else 'Source details and original position' }}</summary>
+        <dl>{% for label,value in original %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+        {% if rec.source=='irs' %}<p class="hint">The XML position counts from one, including blank groups. Import row IDs can change between builds.</p>{% endif %}
+      </details>
+    {% endif %}
+    {% if incomplete %}<p class="alert">Some original versions are unavailable.</p>{% endif %}
+    {% if versions|length>1 %}
+      <div class="versions"><h3>Amendment history</h3>
+      {% for item in versions %}<div class="row">
+        <a href="{{ recordlink(item,back) }}">{{ item.key }}</a>
+        <span class="muted">{{ item.visibility }}</span>
+        <strong>{{ item.amount_cents|money }}</strong>
+      </div>{% endfor %}<p class="hint">Only a current, complete transaction can count toward verified totals.</p></div>
+    {% endif %}
+  </section>
+  <div class="follow">
+    {% if candidate %}
+    <section class="panel match-context">
+      <h2>Why this appeared</h2>
+      {% if rec != candidate.record %}<p>From the history of {{ candidate.record.key }}. The search matched that version.</p>{% endif %}
+      <p class="reason">{{ candidate.reason }}</p>
+      {% for conflict in candidate.conflicts %}<p class="alert">{{ conflict }}</p>{% endfor %}
+      {% if state.anchor %}
+        {% set start=state.anchor %}
+        <h3>Starting record · {{ start.key }}</h3>
+        <p>{{ start.name }} · {{ start.role|capitalize }} at {{ start.counterparty }}</p>
+        <p>{{ start.location }} · {{ start.date_kind }} {{ start.date }}</p>
+        {% if start.kind != rec.kind %}<p class="alert">Different party types. A business and a person require separate evidence.</p>
+        {% elif start.location!=rec.location and 'Unreported' not in (start.location,rec.location) %}<p class="alert">Address differs from the starting record.</p>{% endif %}
+        <a href="{{ recordlink(start,state.back) }}">Return to {{ start.key }} {{ icon('arrow') }}</a>
+      {% endif %}
+    </section>
+    {% endif %}
+    <h2>Follow this lead</h2>
+    {% if offer_business %}
+      {% if inquiry %}
+      <p class="hint">This fictional business is a separate candidate. The example name is editable and implies no connection to F1.</p>
+      <a href="{{ recordlink(rec,back) }}">Use the filed person instead</a>
+      {% else %}
+      <a href="{{ url_for('record',source=rec.source,release=rec.release,key=rec.key,back=back or none,inquiry='business') }}">Start a separate business inquiry</a>
+      {% endif %}
+    {% endif %}
+    {{ searchbox(query, selected, rec, back) }}
+    <h2 id="save">Save to case</h2>
+    <form class="panel save" method="post" action="{{ url_for('save_record', source=rec.source,release=rec.release,key=rec.key) }}">
+      {{ csrf() }}<input type="hidden" name="proof" value="{{ proof }}"><input type="hidden" name="back" value="{{ back }}">
+      <label>Private case<select name="case" required>
+        {% if cases %}<option value="" disabled selected>Choose a case</option>{% endif %}
+        {% for case in cases %}<option value="{{ case.case_id }}@{{ case.revision }}">{{ case.title }}</option>{% endfor %}
+        <option value="new">Create a new case</option>
+      </select></label>
+      <label class="new-title">Title for a new case<input name="title" maxlength="100" {% if not cases %}required{% endif %} placeholder="e.g. Contractor payments"></label>
+      <label class="wide">Evidence note (optional)<textarea name="note" maxlength="1000" rows="2" placeholder="Why does this record matter?"></textarea></label>
+      <p class="hint wide">{{ scope }}. Saving a citation leaves the identity unresolved. Saving the same version again keeps the original note.</p>
+      <div class="wide"><button class="primary">{{ icon('save') }}Save to case</button></div>
+    </form>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,117 @@
+{% macro icon(name) -%}
+<svg class="icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+{% if name=='logo' %}<path d="M2 6 12 1l10 5-10 5zM2 11l10 5 4-2M2 16l7 3.5"/><circle cx="17" cy="17" r="4"/><path d="m20 20 3 3"/>
+{% elif name=='lock' %}<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/>
+{% elif name=='search' %}<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+{% elif name=='folder' %}<path d="M2 19V5q0-2 2-2h6l3 4h7q2 0 2 2v10q0 2-2 2H4q-2 0-2-2zM2 11h20"/>
+{% elif name=='irs' %}<path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h4"/>
+{% elif name=='cfor' %}<path d="M2 9 12 3l10 6H2zm1 12h18M6 12v6m6-6v6m6-6v6"/>
+{% elif name=='sliders' %}<path d="M3 6h4m4 0h10M3 18h10m4 0h4"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="18" r="2"/>
+{% elif name=='arrow' %}<path d="M4 12h16m-6-6 6 6-6 6"/>
+{% elif name=='back' %}<path d="M20 12H4m6-6-6 6 6 6"/>
+{% elif name=='save' %}<path d="M6 3h12v18l-6-4-6 4z"/>
+{% endif %}
+</svg>
+{%- endmacro %}
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
+{% macro badge(source) %}<span class="badge {{ source }}">{{ icon(source) }}{{ directory[source].title }}</span>{% endmacro %}
+{% macro recordlink(rec, back='') -%}
+{{ url_for('record',source=rec.source,release=rec.release,key=rec.key,back=back or none) }}
+{%- endmacro %}
+{% macro facts(rec) %}
+  <div class="row">{{ badge(rec.source) }}<span class="muted">Release {{ rec.release }} · {{ rec.key }}</span></div>
+  <h2>{{ rec.counterparty }}</h2>
+  <p class="overline">{{ rec.role|capitalize }}{% if not rec.active %} · {{ rec.visibility }}{% endif %}</p>
+  <h3>{{ rec.name }}</h3>
+  <p>{{ rec.location }}</p>
+  {% if rec.amount_cents is not none %}<div class="sum">{{ rec.amount_cents|money }} <small>USD</small></div>{% endif %}
+  <dl><dt>{{ rec.date_kind }}</dt><dd>{{ rec.date }}</dd>
+  {% for label,value in rec.details %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+  <div class="locator">{{ rec.locator }}</div>
+{% endmacro %}
+{% macro case_list(items) %}
+<div class="panel list">
+{% for case in items %}
+  <a class="row case-link" href="{{ url_for('case_detail',case_id=case.case_id) }}">
+    <span>{{ icon('folder') }} {{ case.title }}</span>
+    <small class="muted">{{ case.citations|length }} citation{{ '' if case.citations|length == 1 else 's' }} · Revision {{ case.revision }} {{ icon('arrow') }}</small>
+  </a>
+{% else %}
+  <h3>No cases available</h3>
+  {% if directory %}
+    <p>Open a record and choose Save to case to start an investigation.</p>
+    <div class="actions"><a href="{{ url_for('home') }}">Find a record {{ icon('arrow') }}</a></div>
+  {% endif %}
+{% endfor %}
+</div>
+{% endmacro %}
+{% macro attribution(totals, subject, supports=none) %}
+<section class="ledger">
+  <div><div class="eyebrow">Verified activity</div><h2>{{ subject }}</h2><p>US dollars · Campaign records only</p></div>
+  {% for key,label in [('contributor','Contributed'),('payee','Payments received')] %}
+  <div><p>{{ label }}</p><strong>{{ totals[key]|money if totals[key] is not none else 'Unattributed' }}</strong>
+  {% if supports %}{% for i in supports[key] %}<a href="#cite-{{ i }}">#{{ i }}</a>{% endfor %}{% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endmacro %}
+{% macro searchbox(query, selected, anchor=none, back='') %}
+<form action="{{ url_for('search') }}" method="post" class="panel searchbox">
+  {{ csrf() }}
+  {% if anchor %}
+  <input type="hidden" name="origin_record" value="{{ anchor.source }}/{{ anchor.release }}/{{ anchor.key }}">
+  <input type="hidden" name="back" value="{{ back }}">
+  {% endif %}
+  <div class="searchline">
+    <label>Search for<select name="kind">
+      {% for k in ['person','business'] %}<option value="{{ k }}" {% if k==query.kind %}selected{% endif %}>{{ k|capitalize }}</option>{% endfor %}
+    </select></label>
+    <label>Name as filed<input name="text" value="{{ query.text }}" required maxlength="120" placeholder="Try {{ example }}"></label>
+    <label>Year<input type="number" name="year" min="1900" max="2100" required value="{{ query.year }}"></label>
+    <button class="primary">{{ icon('search') }}Search records</button>
+  </div>
+  <div class="options">
+    <fieldset><legend class="sr">Sources</legend>
+    {% for key, source in directory.items() %}<label><input type="checkbox" name="source" value="{{ key }}" {% if key in selected %}checked{% endif %}>{{ source.title }}</label>{% else %}No sources enabled{% endfor %}
+    </fieldset>
+    {% set cfor_filters = 'cfor' in directory and (query.name_mode!='auto' or query.scope!='default' or query.current_statements) %}
+    <details {% if query.role or query.mode!='exact' or query.limit!=25 or query.variants or cfor_filters %}open{% endif %}>
+      <summary>{{ icon('sliders') }} Match &amp; filters</summary>
+      <div class="advanced">
+        <label>Match<select name="mode">
+          <option value="exact">Source exact</option>
+          <option value="contains" {% if query.mode=='contains' %}selected{% endif %}>Contains</option>
+          {% if 'cfor' in directory %}
+            <option value="starts_with" {% if query.mode=='starts_with' %}selected{% endif %}>Starts with (CFOR)</option>
+            <option value="ends_with" {% if query.mode=='ends_with' %}selected{% endif %}>Ends with (CFOR)</option>
+          {% endif %}
+        </select></label>
+        <label>Role<select name="role"><option value="">All roles</option>
+          {% for role in directory.values()|map(attribute='roles')|sum(start=())|unique|sort %}
+            <option value="{{ role }}" {% if role==query.role %}selected{% endif %}>{{ role|capitalize }}</option>
+          {% endfor %}
+        </select></label>
+        <label>Rows per source<input type="number" name="limit" min="1" max="100" value="{{ query.limit }}" required></label>
+        {% if 'cfor' in directory %}
+          <label>CFOR name mode<select name="name_mode">
+            {% for key,title in [('auto','Auto · text or name'),('text','Normalized text'),('name','Normalized name'),('loose_person','Loose person')] %}
+              <option value="{{ key }}" {% if query.name_mode==key %}selected{% endif %}>{{ title }}</option>
+            {% endfor %}
+          </select></label>
+          <label>CFOR transactions<select name="scope">
+            {% for key,title in [('default','Current complete'),('non_deleted','Current incl. incomplete'),('all','All versions')] %}
+              <option value="{{ key }}" {% if query.scope==key %}selected{% endif %}>{{ title }}</option>
+            {% endfor %}
+          </select></label>
+          <fieldset><legend class="sr">CFOR statements</legend>
+            <label><input type="checkbox" name="current_statements" value="1" {% if query.current_statements %}checked{% endif %}>Only statements without an expiration</label>
+          </fieldset>
+          <p class="hint wide">Loose person overrides Match for contributors and payees. Choose Business to find employers containing the normalized text. Statements match the literal text anywhere in the filed name.</p>
+        {% endif %}
+        <label class="wide">Additional names, one per line (up to eight)<textarea name="variants" rows="2" maxlength="900">{{ query.variants|join('\n') }}</textarea></label>
+      </div>
+    </details>
+  </div>
+  <p class="hint">{% if 'irs' in directory %}IRS990 uses filed names and tax year. {% endif %}{% if 'cfor' in directory %}CFOR uses transaction year for payments and contributions, and effective year for statements. Filing dates can differ.{% endif %}</p>
+</form>
+{% endmacro %}

@@ -1,0 +1,38 @@
+<section id="board-text" class="mh-panel rc-section mh-sheet" aria-labelledby="board-text-title">
+  <h2 id="board-text-title">Search inside board agendas</h2>
+  <p id="board-text-scope">Search the extracted text of {{ board_text_size }} reviewed Oregon agenda
+    {{ 'PDF' if board_text_size == 1 else 'PDFs' }}. Capitalization and extra spaces do not matter.
+    Try a word like <b>calendar</b> or a phrase like <b>public comment</b>.
+    The search skips links, email addresses and words with slashes.</p>
+  <form method="post" class="mh-line" autocomplete="off">
+    {{ hidden('board_search', ticket('board_search')) }}
+    <label>Word or exact phrase
+      <input name="query" type="search" required minlength="2" maxlength="100" spellcheck="false"
+             aria-describedby="board-text-scope"{% if board_text_invalid %} aria-invalid="true"{% endif %}>
+    </label>
+    <button type="submit" class="rc-btn">Search agendas</button>
+  </form>
+  {% if board_text_invalid %}
+  <p role="alert" class="mh-warning">Enter 2 to 100 visible characters on one line.</p>
+  {% elif board_text_error %}
+  <p role="alert" class="mh-warning">The full set of agendas could not be verified. Try again later or look up a meeting below.</p>
+  {% elif board_hits is defined %}
+    {% if board_hits %}
+    <p role="status">{{ board_hits|length }} of {{ board_text_size }} reviewed {{ 'agenda' if board_text_size == 1 else 'agendas' }} matched.</p>
+    <p class="rc-quiet">Open Document versions and run the prepared report to check the original PDF before citing it. An agenda shows planned business. Use meeting minutes to check what happened.</p>
+    {% for hit, url, code in board_hits %}
+    <article>
+      <h3><bdi>{{ hit.agency_name or 'Unnamed district' }}</bdi> · <time>{{ hit.meeting_date }}</time></h3>
+      <p class="mh-key">District {{ hit.district_id }} · Meeting {{ hit.meeting_id }} · Document {{ hit.document_id }} · Version {{ hit.version_number }} (ID {{ hit.version_id }})</p>
+      <p><b>{{ hit.count }} {{ 'match' if hit.count == 1 else 'matches' }}</b> · <bdi>{{ hit.excerpt }}</bdi></p>
+      <form method="post" action="{{ url }}">
+        {{ hidden('prepare', code) }}
+        <button type="submit" class="rc-btn rc-ghost">Review document {{ hit.document_id }} in Document versions</button>
+      </form>
+    </article>
+    {% endfor %}
+    {% else %}
+    <p role="status">No matches in the reviewed agendas. Try a shorter phrase. Text extraction can miss words, especially in scans.</p>
+    {% endif %}
+  {% endif %}
+</section>

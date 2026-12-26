@@ -1,0 +1,63 @@
+{% set columns = vendor_detail.columns %}
+{% set payments = vendor_detail.rows %}
+<section class="mh-panel rc-section mh-sheet" data-vendor-items aria-labelledby="mh-vendor-items">
+  <div class="rc-line">
+    <h2 id="mh-vendor-items">Itemized vendor payments</h2>
+    {% if payments and vendor_export %}
+    <form method="post">
+      {{ hidden('vendor_csv', vendor_export) }}
+      <button class="rc-btn rc-ghost">Download payments CSV</button>
+    </form>
+    {% endif %}
+  </div>
+  {% if payments %}
+  {% set first = payments[0] %}
+  {% if vendor_export %}<p class="rc-quiet">The download works once for two minutes. Reopen the payments for another download.</p>{% endif %}
+  <p>Payee <strong dir="auto">{{ first[columns.index('payee_name')] }}</strong> · Union <bdi>{{ first[columns.index('union_name')] }}</bdi></p>
+  <dl class="mh-facts">
+    <div><dt>Filing period</dt><dd>{{ first[columns.index('period_start')] }} to {{ first[columns.index('period_end')] }}</dd></div>
+    <div><dt>Union file number</dt><dd>{{ first[columns.index('f_num')] }}</dd></div>
+    <div><dt>Report ID</dt><dd>{{ first[columns.index('rpt_id')] }}</dd></div>
+    <div><dt>Payee ID on report</dt><dd>{{ first[columns.index('payer_payee_id')] }}</dd></div>
+  </dl>
+  <p>Do not add these payments to the annual total. Nonitemized amounts and omitted lines can explain differences. The minimum annual total filter still allows smaller individual payments.</p>
+  <p class="rc-quiet">The year filter uses the filing period end. A dash marks a blank field. A blank purpose gives no basis to infer what the payment was for.</p>
+  <p role="status">{% if vendor_detail.partial %}First {{ payments|length }} payments shown. More lines are available.{% else %}{{ payments|length }} {{ 'payment' if payments|length == 1 else 'payments' }} shown.{% endif %} Largest amount first.</p>
+  <p class="rc-quiet mh-scroll-hint" hidden>More columns are available. Scroll sideways or focus the table and use the arrow keys.</p>
+  <div class="mh-table" tabindex="0" role="region" aria-label="Itemized payment rows">
+    <table>
+      <thead><tr><th scope="col">Date</th><th scope="col">Amount (USD)</th><th scope="col">Reported purpose</th><th scope="col">Source row ID</th></tr></thead>
+      <tbody>
+      {% for payment in payments %}
+        {% set amount = payment[columns.index('transaction_amount')] %}
+        <tr>
+          <td>{{ payment[columns.index('transaction_date')] or '—' }}</td>
+          <td>{{ '{:,}'.format(amount|int) if amount else '—' }}</td>
+          <td data-long dir="auto">{{ payment[columns.index('purpose')] or '—' }}</td>
+          <td>{{ payment[columns.index('transaction_row_id')] }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <details class="rc-section">
+    <summary>Filing details and possible identity links</summary>
+    <p>Row IDs apply only to this OLMS release. Union names can change. Verify possible EIN and counterparty links against the filing. A name match alone cannot establish identity or contractor status.</p>
+    <dl class="mh-facts">
+      {% for key, label in [('source_release','OLMS release'), ('form_type','Form'), ('affiliation','Union affiliation'),
+                            ('union_state','Union state'), ('matched_union_ein','Possible union EIN'),
+                            ('disbursement_code','Disbursement code'), ('disbursement_category','Category'),
+                            ('type_or_class','Payee type or class'), ('recipient_location','Payee location'),
+                            ('counterparty_id','Counterparty ID'), ('matched_recipient_ein','Possible payee EIN')] %}
+      <div><dt>{{ label }}</dt><dd>{{ first[columns.index(key)] or '—' }}</dd></div>
+      {% endfor %}
+    </dl>
+  </details>
+  {% if vendor_export %}
+  <p class="rc-quiet">The CSV includes all available lines for this payee on this report, up to 10,000 rows and 16 MiB. If a file exceeds either limit or fails a spreadsheet safety check, the download stops.</p>
+  {% endif %}
+  {% else %}
+  <p role="status">No itemized payments were found for the selected annual row. The filing may include nonitemized amounts or omit individual lines. An empty result cannot establish that no payment was made.</p>
+  {% endif %}
+  <p>Select <strong>Run report</strong> again to return to the annual vendor results with the same filters.</p>
+</section>

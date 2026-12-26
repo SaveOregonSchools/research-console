@@ -1,0 +1,8 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import case_list with context %}
+{% block title %}My cases{% endblock %}
+{% block content %}
+<div class="intro"><div class="eyebrow">Private workspace</div><h1>My cases</h1>
+<p>You can see a case here while you have access to all its sources.</p></div>
+{{ case_list(cases) }}
+{% endblock %}

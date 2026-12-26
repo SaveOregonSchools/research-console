@@ -1,0 +1,64 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import facts, recordlink with context %}
+{% block title %}Citation {{ index }}{% endblock %}
+{% block content %}
+<a href="{{ url_for('case_detail',case_id=case.case_id,_anchor='cite-' ~ index) if current else url_for('saved_revision',case_id=case.case_id,revision=case.revision,_anchor='cite-' ~ index) }}">{{ icon('back') }} {{ case.title }}</a>
+<div class="intro compact spaced">
+  <div class="eyebrow">Citation {{ index }} · Revision {{ case.revision }}</div>
+  <h1>{{ cite.record.role|capitalize }} · {{ cite.record.key }}</h1>
+  <p>Saved {{ cite.saved_at|stamp }} · {{ cite.scope }}</p>
+</div>
+<div class="comparison">
+  <section class="panel facts">
+    {{ facts(cite.record) }}
+    {% if cite.provenance %}
+      <details class="spaced"><summary>Source details at the time of saving</summary>
+        <dl>{% for label,value in cite.provenance %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+      </details>
+    {% endif %}
+    {% if cite.note %}<p class="note">{{ cite.note }}</p>{% endif %}
+    {% if index in missing %}<p class="alert">Original {{ cite.record.key }} in release {{ cite.record.release }} unavailable. Showing the saved citation.</p>
+    {% else %}<div class="actions"><a href="{{ recordlink(cite.record) }}">Open record {{ cite.record.key }} {{ icon('arrow') }}</a></div>{% endif %}
+    <details class="spaced"><summary>Content fingerprint</summary><p class="hint">SHA-256 of the synthetic record</p><code>{{ cite.record.digest }}</code></details>
+  </section>
+  <div>
+    <section class="panel">
+      {% set anchor=case.citations[0].record %}
+      {% if index==1 %}<h2>Starting record</h2><p>This establishes the subject for individual match decisions.</p>
+      {% else %}
+      <div class="eyebrow">Compare with {{ anchor.key }}</div>
+      <h2>{{ anchor.name }}</h2><p>{{ anchor.role|capitalize }} · {{ anchor.location }}</p>
+      <p>{{ anchor.counterparty }} · {{ anchor.date_kind }} {{ anchor.date }}</p>
+      {% if cite.record.kind!=anchor.kind %}<p class="alert">Different party types. Research the business separately from the person.</p>{% endif %}
+      {% if cite.record.name!=anchor.name %}<p class="alert">Filed names differ. Compare initials, suffixes and party type.</p>{% endif %}
+      {% if cite.record.location!=anchor.location and 'Unreported' not in (anchor.location,cite.record.location) %}<p class="alert">Addresses differ.</p>{% endif %}
+      <p class="hint">A name or address alone is insufficient. Review applies only to this citation in this case.</p>
+      {% if editable %}
+      {% for key,doc in documents.items() %}<div class="note"><strong>{{ key }} · Supporting material</strong><p>{{ doc }}</p></div>
+      {% else %}<p class="note">No supporting document for a definitive decision in this example.</p>{% endfor %}
+      <form class="stack" method="post" action="{{ url_for('apply_review',case_id=case.case_id,revision=case.revision,index=index,operation='review') }}">
+        {{ csrf() }}<input type="hidden" name="proof" value="{{ proof }}">
+        <label>Match decision<select name="status" required><option value="">Choose a decision</option>
+          {% for status in states %}<option value="{{ status }}" {% if status=='verified' and not ('V1' in documents or 'V3' in documents) or status=='rejected' and 'V2' not in documents %}disabled{% endif %}>{{ status|capitalize }}</option>{% endfor %}</select></label>
+        <label>Evidence<select name="evidence"><option value="">No document selected</option>
+          {% for key in documents %}<option value="{{ key }}">{{ key }} · {{ 'Conflict' if key=='V2' else 'Confirmation' }}</option>{% endfor %}</select></label>
+        <label>Reason<textarea name="reason" rows="3" required maxlength="1000"></textarea></label>
+        <button class="primary">Preview decision {{ icon('arrow') }}</button>
+      </form>
+      {% else %}<p class="note">Review is unavailable on historical versions and when an original is missing.</p>{% endif %}
+      {% endif %}
+    </section>
+    <section class="panel group"><h2>Decision history</h2>
+    {% for number,item in history|reverse %}
+      <article class="hit">
+        <div class="row"><strong>#{{ number }} · {{ item.status|capitalize }}</strong><span class="hint">{{ item.decided_at|stamp }}</span></div>
+        <p class="note">{{ item.reason }}</p>
+        {% if item.evidence_text %}<p>{{ item.evidence_text }}</p>{% endif %}
+        {% if item.supersedes %}<p class="hint">Supersedes decision #{{ item.supersedes }}</p>{% endif %}
+        <p class="hint">Reviewer · You</p>
+      </article>
+    {% else %}<p class="hint">No decisions recorded.</p>{% endfor %}
+    </section>
+  </div>
+</div>
+{% endblock %}

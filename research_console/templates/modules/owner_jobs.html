@@ -1,0 +1,63 @@
+{% macro job_time(value) -%}
+  <time datetime="{{ value }}">{{ value[:10] }} {{ value[11:19] }}</time>
+{%- endmacro %}
+<section class="mh-panel rc-section mh-sheet" data-owner-jobs aria-labelledby="mh-owner-jobs">
+  <h2 id="mh-owner-jobs">My archive jobs</h2>
+  {% if archive_jobs is none %}
+  <p class="mh-warning" role="status">Archive job history is unavailable. Try again later.</p>
+  {% else %}
+  <p>Your Social Media Archive batches · Checked {{ archive_jobs.checked }}</p>
+  <dl class="mh-facts">
+    {% for state in ('queued','running','completed','failed') %}
+    <div><dt>{{ state|capitalize }}</dt><dd>{{ archive_jobs.counts[state] }}</dd></div>
+    {% endfor %}
+  </dl>
+  {% if not archive_jobs.latest %}
+  <p>No archive jobs were found in your workspace.</p>
+  {% else %}
+  {% set older_queued = archive_jobs.counts.queued - (archive_jobs.latest|selectattr('status', 'equalto', 'queued')|list|length) %}
+  {% set older_running = archive_jobs.counts.running - (archive_jobs.latest|selectattr('status', 'equalto', 'running')|list|length) %}
+  {% if older_queued or older_running %}
+  <p role="status">Outside the newest 10 jobs · {{ older_queued }} queued · {{ older_running }} running</p>
+  {% endif %}
+  {% if archive_jobs.counts.running or archive_jobs.counts.queued %}
+  <p class="rc-quiet">These are recorded statuses.{% if archive_jobs.counts.running %} A job marked Running may have stopped since its last update.{% endif %}{% if archive_jobs.counts.queued %} A start or retry time can pass before work begins.{% endif %}</p>
+  {% endif %}
+  <div class="mh-delta" tabindex="0" role="region" aria-label="Archive job history">
+    <table>
+      <caption>Up to 10 jobs, newest first · All times UTC</caption>
+      <thead><tr><th scope="col">Status</th><th scope="col">Activity</th><th scope="col">Attempts</th><th scope="col">Submitted</th></tr></thead>
+      <tbody>
+      {% for job in archive_jobs.latest %}
+      <tr>
+        <th scope="row"><strong>{{ job.status|capitalize }}</strong>
+          {% if job.status == 'running' and job.progress_current is not none and job.progress_total is not none %}
+          <br>{{ job.progress_current }} of {{ job.progress_total }} {{ 'step' if job.progress_total == 1 else 'steps' }}
+          {% endif %}
+        </th>
+        <td>
+          {% if job.status == 'running' %}
+            {% if job.late %}<strong>No update for over 90 seconds</strong><br>{% endif %}
+            {% if job.heartbeat_at %}Last update {{ job_time(job.heartbeat_at) }}
+            {% elif job.started_at %}Started {{ job_time(job.started_at) }}
+            {% else %}Awaiting an update{% endif %}
+          {% elif job.status == 'queued' %}
+            {% if job.not_before %}{{ 'Retry' if job.attempt_count else 'Start' }} no earlier than {{ job_time(job.not_before) }}
+              <br><span class="rc-quiet">{% if job.available_at == job.blocked_until %}The job delay and shared wait give the same time.
+                {% elif job.not_before == job.blocked_until %}Based on the shared wait.
+                {% else %}Based on this job’s delay.{% endif %}</span>
+            {% else %}No {{ 'retry' if job.attempt_count else 'start' }} time recorded{% endif %}
+          {% elif job.completed_at %}Ended {{ job_time(job.completed_at) }}
+          {% else %}End time unavailable{% endif %}
+        </td>
+        <td>{{ job.attempt_count }}</td>
+        <td>{{ job_time(job.created_at) }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="rc-quiet">Check again for updates. Review the archive for gaps even when a job has completed.</p>
+  {% endif %}
+  {% endif %}
+</section>

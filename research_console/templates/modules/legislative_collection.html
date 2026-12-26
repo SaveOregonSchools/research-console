@@ -1,0 +1,25 @@
+{% set scope = collection_selection %}
+<section class="mh-panel rc-section mh-sheet" data-legislative-collection aria-labelledby="collection-scope">
+  <h2 id="collection-scope">Session {{ scope.session }}{% if scope.measure %} · {{ scope.measure }}{% endif %}</h2>
+  <p>These observations come from the published archive. A separate refresh brings archive changes into the Console. Rerun the report after publication.</p>
+  <dl class="mh-facts">
+    {% for label, value in scope.coverage %}
+    <div><dt>{{ label }}</dt><dd>{{ value|replace('_', ' ') }}</dd></div>
+    {% endfor %}
+  </dl>
+  <h3 class="rc-section">Check existing work</h3>
+  <p>Check for active or paused jobs first. Run history matches partial identifiers. Verify the session{% if scope.measure %} and measure{% endif %} on each run. Review errors for failed work and anomalies for discrepancies in the source.</p>
+  <p class="rc-quiet">Links open in a new tab. Public identifiers in the address may appear in browser history and server logs.</p>
+  <div class="mh-line">
+    <a class="rc-inline" href="{{ collection_links.runs }}" target="_blank" rel="noopener noreferrer">Related runs ↗</a>
+    <a class="rc-inline" href="{{ collection_links.errors }}" target="_blank" rel="noopener noreferrer">Unresolved errors ↗</a>
+    <a class="rc-inline" href="{{ collection_links.anomalies }}" target="_blank" rel="noopener noreferrer">Unresolved source anomalies ↗</a>
+  </div>
+  <h3 class="rc-section">Prepare collection</h3>
+  <p>LegiView checks your Admin access. If asked to sign in, reopen the link and confirm the fields. Downloads use bandwidth and storage. Check available disk space before you queue the job.</p>
+  {% if not scope.measure %}
+  <p class="mh-warning">Keep the limit of <strong>10 measures</strong> for a bounded run. Leaving the maximum blank requests the entire session.</p>
+  {% endif %}
+  <p class="rc-quiet">Opening the form does not start collection. Choose Queue in LegiView to start the job.</p>
+  <a class="rc-btn" href="{{ collection_links.collect }}" target="_blank" rel="noopener noreferrer">Review {{ 'measure' if scope.measure else 'session' }} collection form ↗</a>
+</section>

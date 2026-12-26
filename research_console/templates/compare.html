@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import attribution, recordlink with context %}
+{% block title %}Compare release B{% endblock %}
+{% block content %}
+<a href="{{ url_for('case_detail',case_id=case.case_id) }}">{{ icon('back') }} Saved case</a>
+<div class="intro compact spaced">
+  <div class="eyebrow">Release B · Current comparison</div>
+  <h1>{{ case.title }}</h1>
+  <p>Comparing revision {{ case.revision }} with the second fictional release. Changes require a new decision.</p>
+</div>
+{% if totals %}{{ attribution(totals,case.citations[0].record.name) }}
+{% else %}<p class="alert">Current totals withheld while a source version is unavailable.</p>{% endif %}
+<section class="panel group"><h2>Record changes</h2>
+{% for citation in case.citations %}
+  {% set n = loop.index %}
+  {% set rec = citation.record %}
+  <article class="hit">
+    <strong>#{{ n }} · {{ rec.role|capitalize }} · {{ rec.key }} · {{ rec.name }}</strong>
+    {% if n in missing %}<p class="alert">Current version unavailable</p>
+    {% elif n in changes %}
+      {% set revised = changes[n] %}
+      <p class="alert">Changed under original ID {{ rec.event }}. Current attribution withheld pending review.</p>
+      <div class="cards spaced">
+        {% for label,row in [('Saved',rec),('Current',revised)] %}
+        <div>
+          <p>{{ label }} · {{ row.release }} · {{ row.key }}</p><h2>{{ row.amount_cents|money }}</h2>
+          <p>{{ row.name }} · {{ row.role|capitalize }}</p>
+          <p>{{ row.counterparty }} · {{ row.date_kind }} {{ row.date }}</p>
+          <p class="hint">Filed {{ dict(row.details).get('Filed date','Unknown') }}</p>
+          <a href="{{ recordlink(row) }}">Open record {{ row.key }} {{ icon('arrow') }}</a>
+        </div>
+        {% endfor %}
+      </div>
+      <p class="hint">{{ revised.locator }}</p>
+      {% if n in proofs %}
+      <p class="note">{{ review.EVIDENCE['V3'] }}</p>
+      <form class="stack" method="post" action="{{ url_for('apply_review',case_id=case.case_id,revision=case.revision,index=n,operation='adopt') }}">
+        {{ csrf() }}<input type="hidden" name="proof" value="{{ proofs[n] }}">
+        <label class="actions"><input type="checkbox" name="evidence" value="V3" required> Use V3 to verify this correction</label>
+        <label>Reason<textarea name="reason" maxlength="1000" rows="2" required></textarea></label>
+        <button class="primary">Preview correction {{ icon('arrow') }}</button>
+      </form>
+      {% else %}<p class="note">Adoption requires a complete comparison and evidence for this exact change.</p>{% endif %}
+    {% elif review.eligible(case,n) %}<p class="hint">Unchanged</p>
+    {% else %}<p class="hint">Historical · Superseded</p>{% endif %}
+  </article>
+{% endfor %}
+</section>
+{% endblock %}

@@ -1,0 +1,775 @@
+{% from "unified/icons.html" import icon %}
+{% from "unified/frame.html" import new_tab %}
+{% from "unified/landscape.html" import landscape %}
+{% set campaign_roles = {'': 'All roles', 'contributor': 'Contributor', 'payee': 'Payee', 'employer': 'Employer mention', 'statement': 'Committee role'} %}
+{% macro module_icon(key) -%}<span class="rc-emblem tone-{{ key }}">{{ icon(key,23) }}</span>{%- endmacro %}
+{% macro report_menu(ui, m, reports) -%}
+{% if m.app_id in reports %}
+{% set tips = {
+  'irs990':'Trace filings, grants and union payments. For coverage, open Filing data status if shown.',
+  'cfor':'Compare contributions, committee roles and spending. For coverage, open Campaign data status if shown.',
+  'legiview':'Check Session coverage for archive gaps. For run counts, open Collection status if shown.',
+  'edscanner':'Review districts, board meetings and agreements. For updates, open Publication status if shown.',
+  'osint':'Review your retained captures. To check collection jobs, open My archive history if shown.'
+} %}
+<a class="rc-bridge" data-report-menu href="{{ ui.base }}/pilot/module/{{ m.app_id }}" {{ new_tab(ui) }}>
+  {{ icon(m.icon) }}<div><strong>Browse reports ({{ reports[m.app_id]|length }})</strong>
+  <span>{{ tips[m.app_id] }}</span></div>{{ icon('arrow' if ui.access.new_tabs else 'right') }}
+</a>
+{% endif %}
+{%- endmacro %}
+{# These reports have no matching standalone destination. #}
+{% set supplements = {
+  'osint': [
+    ('Public posts & evidence', 'captures', 'Retained captures', 'Find metadata from X and YouTube captures in your workspace.', 'my saved posts comments'),
+    ('Public posts & evidence', 'capture_detail', 'Capture details', 'Check one retained item by its local ID.', 'item metadata X YouTube')
+  ],
+  'edscanner': [
+    ('School boards', 'board_agenda', 'Board agenda', 'Review items, motions and recorded votes for a meeting.', 'district agenda action result'),
+    ('School boards', 'board_documents', 'Board documents', 'Find minutes, packets and attachments for a meeting.', 'district meeting'),
+    ('School boards', 'meeting_versions', 'Meeting versions', 'Compare archived revisions of a meeting record.', 'revision history'),
+    ('School boards', 'document_versions', 'Board document versions', 'Check recorded file hashes and extraction status.', 'district sha256 attachment')
+  ],
+  'legiview': [
+    ('Legislative archive', 'sponsors', 'Measure sponsors', 'Distinguish chief sponsors, regular sponsors and filing notices.', 'legislator committee bill'),
+    ('Legislative archive', 'hearings', 'Hearings and agendas', 'Find committee meetings and agenda entries for one measure.', 'bill schedule'),
+    ('Legislative archive', 'document_versions', 'Document versions', 'Check archive history, validation and recorded file checksums by document ID.', 'legiview testimony sha256')
+  ],
+  'cfor': [
+    ('Financial patterns', 'outside_money', 'Outside money', 'Compare reported receipts by location for one committee.', 'contributions geography'),
+    ('Reporting & review', 'ask_database', 'Ask Database', 'Validate SQL or preview disclosed Oregon campaign records.', 'advanced SQL manual model')
+  ],
+  'irs990': [
+    ('Nonprofit filings', 'fraud_risk_dashboard', 'Review filing indicators', 'Check disclosures and financial context for one EIN. Indicators are leads for review.', 'risk governance nonprofit charity 990'),
+    ('Nonprofit filings', 'ask_database', 'Ask Database', 'Validate SQL or preview public Form 990 records.', 'advanced SQL manual model')
+  ]
+} %}
+{% macro quick_link(ui, m, title, url, terms, integrated) -%}
+  <a data-quick-item="{{ terms }}" href="{{ url }}" {{ new_tab(ui) }}>
+    <span>{{ title }}</span>
+    <small>{{ 'Report' if integrated or ui.module_cases|default(false) else 'Document search' if m.app_id in ('filestore','legiview-search') else 'Specialist tool' }}</small>
+    {{ icon('arrow' if ui.access.new_tabs else 'right',16) }}
+  </a>
+{%- endmacro %}
+{% macro tool_list(ui, m, directory=false, reports={}, quick=false) -%}
+  {% set guided = not directory and not quick and specialist_url is defined and m.app_id in ('irs990','cfor') and 'ask_database' in reports.get(m.app_id, ()) %}
+  {# Local search vocabulary follows the assigned tool. Identical keys can open different workflows. #}
+  {% set keywords = {
+    'irs990/ngo_contractors_out':'vendor consultants consulting Part VII Form 990 compensation payments',
+    'irs990/people_lookup_v2':'officers directors trustees board members Part VII Form 990',
+    'irs990/ngo_core_data_lookup':'Form 990 tax revenue expenses assets',
+    'irs990/ngo_ein_by_name':'tax identifier nonprofit charity EIN',
+    'irs990/olms_vendors_paid':'labor payee disbursements LM-2',
+    'irs990/olms_union_deep_dive':'labor DOL file number F_NUM',
+    'cfor/contributor_payee_search':'donors payments spending money recipients vendors',
+    'cfor/transactions_search':'political election donations expenditures receipts cash',
+    'cfor/amended_transaction_chains':'corrections superseded original transaction',
+    'cfor/committee_statement_history':'treasurer officers statement of organization',
+    'cfor/filer_lookup':'committee PAC candidate',
+    'legiview/bills':'legislation sponsors amendments',
+    'legiview/documents':'written testimony submitters exhibits hearing',
+    'edscanner/meetings':'school board evidence minutes agenda packets',
+    'edscanner/board_search':'school board documents full text',
+    'edscanner/contracts':'collective bargaining teacher contracts',
+    'osint/resources':'my saved captures retained evidence X YouTube posts comments',
+    'filestore/search':'document full text OCR scanned files',
+    'legiview-search/search':'document full text OCR scanned files'
+  } %}
+  {% for group in m.groups %}
+  {% set extra = supplements.get(m.app_id, ())|selectattr(0,'equalto',group.title)|selectattr(1,'in',reports.get(m.app_id, ()))|list %}
+  {% if not quick %}
+  <section class="rc-toolgroup" data-tool-group="{{ loop.index }}">
+    {% if directory %}<h3>{{ group.title }} <span data-tool-count>{{ group.tools|length + extra|length }}</span></h3>
+    {% else %}<h2>{{ group.title }}{% if m.groups|length > 1 %} <span data-tool-count>{{ group.tools|length + extra|length }}</span>{% endif %}</h2>{% endif %}
+    <div class="rc-toolgrid">
+  {% endif %}
+      {% for tool in group.tools %}
+      {% set subject = m.title %}
+      {% if m.app_id == 'irs990' %}
+        {% set subject = 'Unions labor OLMS' if tool.key.startswith('olms_') else 'Nonprofits charity Form 990' %}
+      {% endif %}
+      {% set key = {'meetings':'board_meetings','sources':'board_sources','contracts':'labor_agreements'}.get(tool.key,tool.key) if m.app_id == 'edscanner' else tool.key %}
+      {% set integrated = key in reports.get(m.app_id, ()) %}
+      {% set address = ui.base ~ '/pilot/module/' ~ m.app_id ~ '/' ~ key if integrated else ui.tool(m,tool) %}
+      {% set terms = subject ~ ' ' ~ m.app_id ~ ' ' ~ group.title ~ ' ' ~ tool.key|replace('_',' ') ~ ' ' ~ keywords.get(m.app_id ~ '/' ~ tool.key,'') %}
+      {% if quick %}
+        {{ quick_link(ui, m, tool.title, address, terms, integrated) }}
+      {% else %}
+      {% if integrated %}<div class="rc-report-choice">{% endif %}
+      <a class="rc-tool" data-tool="{{ terms }}" href="{{ address }}" {{ new_tab(ui) }}{% if guided and (integrated or key == 'investigations') %} data-task-source="{{ key }}"{% endif %}>
+        {% set brief = {'bills':'Look up measures by session and bill number.', 'documents':'Find testimony and other records for a measure by submitter, organization or position.'}.get(tool.key, tool.summary) if integrated and m.app_id == 'legiview' else tool.summary %}
+        <span><strong>{{ tool.title }}</strong><small>{{ brief }}</small></span>{{ icon('arrow' if ui.access.new_tabs else 'next',16) }}
+      </a>
+      {% if integrated %}
+        <a class="rc-inline" href="{{ ui.tool(m,tool) }}" {{ new_tab(ui) }}{% if guided and m.app_id == 'cfor' and key in finding_reports %} data-specialist-source="{{ key }}"{% endif %} aria-label="Specialist options for {{ tool.title }}">Specialist options {{ icon('arrow' if ui.access.new_tabs else 'right',14) }}</a>
+      </div>
+      {% endif %}
+      {% endif %}
+      {% endfor %}
+      {% for group_name, key, title, summary, hints in extra %}
+      {% if quick %}
+        {{ quick_link(ui, m, title, ui.base ~ '/pilot/module/' ~ m.app_id ~ '/' ~ key, group_name ~ ' ' ~ hints, true) }}
+      {% else %}
+      {% if key == 'ask_database' and specialist_url is defined %}<div class="rc-report-choice">{% endif %}
+      <a class="rc-tool" data-tool="{{ m.title }} {{ m.app_id }} {{ group_name }} {{ key|replace('_',' ') }} {{ hints }}" href="{{ ui.base }}/pilot/module/{{ m.app_id }}/{{ key }}" {{ new_tab(ui) }}{% if guided %} data-task-source="{{ key }}"{% endif %}>
+        <span><strong>{{ title }}</strong><small>{{ summary }}</small></span>{{ icon('arrow' if ui.access.new_tabs else 'next',16) }}
+      </a>
+      {% if key == 'ask_database' and specialist_url is defined %}
+        <a class="rc-inline" href="{{ specialist_url(m.app_id, key) }}" {{ new_tab(ui) }}{% if guided %} data-task-source="model"{% endif %}>Natural language &amp; follow-ups {{ icon('arrow' if ui.access.new_tabs else 'right',14) }}</a>
+      </div>{% endif %}
+      {% endif %}
+      {% endfor %}
+  {% if not quick %}
+    </div>
+  </section>
+  {% endif %}
+  {% endfor %}
+{%- endmacro %}
+{% macro quick_directory(ui, reports) -%}
+<dialog class="rc-quick" data-quick-directory aria-labelledby="rc-find-title">
+  <div class="rc-quick-head">
+    <div class="rc-line"><h2 id="rc-find-title">Find a tool</h2>
+      <button type="button" class="rc-symbol" data-close aria-label="Close tool finder">{{ icon('close',20) }}</button>
+    </div>
+    <label class="rc-filter">{{ icon('search',19) }}
+      <input data-find-input type="search" autocomplete="off" spellcheck="false" maxlength="100" aria-label="Tool name or keyword" aria-describedby="rc-find-hint" placeholder="Tool name or keyword" autofocus>
+    </label>
+    <p id="rc-find-hint">Filter your tools here. Open a tool to search its records.</p>
+  </div>
+  <div class="rc-quick-results">
+    {% for m in ui.modules %}
+    <section class="tone-{{ m.app_id }}" data-find-source>
+      <h3>{{ icon(m.icon,18) }}{{ m.title }}</h3>
+      {{ tool_list(ui,m,reports=reports,quick=true) }}
+    </section>
+    {% endfor %}
+  </div>
+  <div class="rc-quick-foot rc-line"><span role="status" data-find-count></span>
+    <a class="rc-inline" href="{{ ui.link('tools') }}">All tools and options {{ icon('right',16) }}</a>
+  </div>
+</dialog>
+{%- endmacro %}
+{% macro tool_filter(choices, grouped=false) -%}
+{% set scope = 'group' if grouped else 'module' %}
+<div class="rc-tool-filters" {% if grouped %}data-group-filters{% else %}data-tool-filters{% endif %} hidden>
+  <label class="rc-filter">{{ icon('search',19) }}<input type="search" data-tool-filter placeholder="{{ 'Filter tools in this module' if grouped else 'Find a tool by name or keyword' }}" aria-label="Filter tools" aria-describedby="rc-filter-keys" autocomplete="off" spellcheck="false"></label>
+  <p id="rc-filter-keys" class="rc-key-help">Press ↓ to focus a result or Esc to clear both filters.</p>
+  <p class="rc-quiet" role="status" data-filter-status hidden></p>
+  <select data-tool-scope aria-label="Filter by {{ scope }}" autocomplete="off">
+    <option value="">All {{ scope }}s</option>
+    {% for choice in choices %}<option value="{{ loop.index if grouped else choice.app_id }}">{{ choice.title }}</option>{% endfor %}
+  </select>
+  <button type="button" class="rc-btn rc-ghost" data-tool-clear disabled>Clear filters</button>
+  <button type="button" class="rc-btn rc-ghost" data-tool-expand hidden>Show matches across all {{ scope }}s</button>
+</div>
+{%- endmacro %}
+{% macro dashboard(ui, reports={}) -%}
+{# The offline prototype reserves URL fragments for its own page router. #}
+{% set recent = ui.can_search and not ui.preview %}
+{% if (specialist_url is defined or ui.module_cases|default(false)) and ui.modules and not ui.preview %}{{ quick_directory(ui, reports) }}{% endif %}
+<div class="rc-heading rc-dashboard-head">
+  <h1>Dashboard</h1>
+  {% if ui.can_search %}
+  <div class="rc-dashboard-actions">
+    {% if recent %}<a class="rc-inline" href="#rc-recent-work"><span>Recent work</span>{{ icon('down',16) }}</a>{% endif %}
+    <a class="rc-btn" href="{{ ui.link('cases') }}#new-case" data-create>{{ icon('plus',17) }}New case</a>
+  </div>
+  {% endif %}
+</div>
+<section class="rc-banner">
+  {{ landscape('dash') }}
+  <div class="rc-banner-copy">
+  {% if caller is defined %}
+    {{ caller() }}
+  {% elif ui.can_search %}
+    <h2>Search financial records</h2>
+    <p>{% if ui.labor %}Search Form 990 and Oregon campaigns together, or search unions separately.{% else %}Follow people and organizations across Form 990 filings and Oregon campaign finance.{% endif %}</p>
+    <form class="rc-global" data-quick-search role="search" method="post" action="{{ ui.link('finance') }}" autocomplete="off">
+      <label>{{ icon('search',21) }}<input aria-label="Name or organization" aria-describedby="rc-source-hint" name="term" type="search" required minlength="2" maxlength="120" spellcheck="false" placeholder="Name or organization"></label>
+      <select aria-label="Search scope" name="source">
+        <option value="both">{{ '990 + campaigns' if ui.labor else 'Both sources' }}</option>
+        <option value="irs">IRS filings</option><option value="cfor">Campaign finance</option>
+        {% if ui.labor %}<option value="union">Union file no.</option><option value="payee">Union payee</option>{% endif %}
+      </select>
+      <input type="hidden" name="action" value="search"><input type="hidden" name="role" value="">
+      <button type="submit" disabled>Search {{ icon('right',17) }}</button>
+    </form>
+    <p id="rc-source-hint" aria-live="polite">Enter the beginning of a name. For a nine-digit filer EIN, choose IRS filings.</p>
+    <p class="rc-banner-error" role="status" data-panel-error hidden>Quick search is unavailable. <a href="{{ ui.link('finance') }}">Open Financial search</a></p>
+    <noscript><p><a href="{{ ui.link('finance') }}">Open Financial search</a> to search records and review cases.</p></noscript>
+  {% else %}
+    <h2>Explore your workspace</h2>
+    {% if ui.modules %}<p>Find a report, look up public records or browse the modules below.</p>
+      <a class="rc-btn" href="{{ ui.link('tools') }}">{{ icon('search') }}Find a research tool</a>
+    {% else %}<p>No modules have been assigned. Contact your administrator to request access.</p>
+       <a class="rc-btn" href="{{ ui.link('account') }}">My account {{ icon('right') }}</a>
+    {% endif %}
+  {% endif %}
+  </div>
+</section>
+{% if ui.modules %}
+<section class="rc-section" aria-labelledby="rc-mod-title">
+  <div class="rc-line"><h2 id="rc-mod-title">Research modules</h2>
+    <div class="rc-start-links">
+      <a class="rc-inline" href="{{ ui.link('guide') }}" data-start-guide>{{ icon('help',17) }}Start with a question</a>
+      <a class="rc-inline" href="{{ ui.link('tools') }}">All tools {{ icon('right',16) }}</a>
+    </div>
+  </div>
+  <div class="rc-cards">
+    {% for m in ui.cards %}
+    <article class="rc-module-card tone-{{ m.app_id }}">
+    <a class="rc-card tone-{{ m.app_id }}" href="{{ ui.link(m.app_id) }}">
+      {{ module_icon(m.icon) }}
+      <div><h3>{{ m.title }}</h3><p>{{ m.summary }}</p></div>
+      {{ icon('next',17) }}
+    </a>
+    {% if m.app_id == 'legiview' and 'legiview-search' in ui.access.modules %}
+    <a class="rc-inline" data-card-legislative-search href="{{ ui.link('legiview-search') }}">
+      Search legislative documents {{ icon('right',16) }}
+    </a>
+    {% endif %}
+    {% if m.app_id in reports %}
+    <a class="rc-inline" data-card-reports href="{{ ui.base }}/pilot/module/{{ m.app_id }}" {{ new_tab(ui) }}
+       aria-label="Browse {{ reports[m.app_id]|length }} reports in {{ m.title }}">
+      Browse {{ reports[m.app_id]|length }} reports {{ icon('arrow' if ui.access.new_tabs else 'right',16) }}
+    </a>
+    {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% if ui.can_search %}
+<div class="rc-shelves"{% if recent %} id="rc-recent-work" tabindex="-1" role="region" aria-label="Recent cases and saved searches"{% endif %}>
+  {% for key,label,empty in [('cases','Recent cases','Save a citation or start a case to organize your evidence.'),('saved','Saved searches','Save a search from a results page to run it again here.')] %}
+    <section class="rc-section" data-summary="{{ key }}">
+      <div class="rc-line"><h2>{{ label }}</h2><a href="{{ ui.link(key) }}" class="rc-inline" aria-label="View all {{ 'cases' if key == 'cases' else 'saved searches' }}">View all {{ icon('right',16) }}</a></div>
+      <div class="rc-shelf" data-shelf="{{ key }}">
+        <a class="rc-placeholder" href="{{ ui.link(key) }}" data-empty="{{ empty }}">{{ icon('lock',18) }}Open private {{ label|lower }}</a>
+      </div>
+    </section>
+  {% endfor %}
+</div>
+<dialog class="rc-dialog" id="rc-new-case" aria-labelledby="rc-new-case-title">
+  <form method="post" action="{{ ui.link('finance') }}" data-new-case autocomplete="off">
+    <div class="rc-line"><h2 id="rc-new-case-title">New case</h2><button class="rc-symbol" type="button" aria-label="Close" data-close>{{ icon('close') }}</button></div>
+    <p>This case is private to your account and workspace.</p>
+    <input name="action" value="create" type="hidden">
+    <label>Case name<input name="title" required maxlength="100" placeholder="Enter a case name" spellcheck="false" autofocus></label>
+    <div class="rc-end"><button type="button" data-close class="rc-btn rc-ghost">Cancel</button><button class="rc-btn" type="submit">Create case</button></div>
+  </form>
+</dialog>
+{% endif %}
+{%- endmacro %}
+{% macro record_search(ui,m) -%}
+{% set irs = m.app_id == 'irs990' %}
+<section class="rc-source-search" aria-labelledby="rc-source-title">
+  <div class="rc-line">
+    <h2 id="rc-source-title">{{ 'Search filings and payees' if irs and ui.labor else 'Search Form 990' if irs else 'Search campaign records' }}</h2>
+    <a class="rc-inline" href="{{ ui.link('finance') }}"{% if specialist_url is defined %} data-task-return{% endif %}>Financial search {{ icon('right',16) }}</a>
+  </div>
+  <form class="rc-global" data-quick-search data-module-start role="search" method="post" action="{{ ui.link('finance') }}" autocomplete="off" aria-labelledby="rc-source-title">
+    {% set label = 'Name or filer EIN' if irs else 'Name or organization' %}
+    <label>{{ icon('search',20) }}<input aria-label="{{ label }}" name="term" type="search" required minlength="2" maxlength="120" spellcheck="false" placeholder="{{ label }}" aria-describedby="rc-source-hint"></label>
+    {% if irs %}
+      {% if ui.labor %}
+      <select aria-label="Search scope" name="source">
+        <option value="irs">Form 990</option>
+        <option value="union">Union file no.</option>
+        <option value="payee">Union payee</option>
+      </select>
+      {% else %}<input type="hidden" name="source" value="irs">{% endif %}
+      <input type="hidden" name="role" value="">
+    {% else %}
+      <input type="hidden" name="source" value="cfor">
+      <select aria-label="Campaign role" name="role">
+        {% for value, label in campaign_roles.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+      </select>
+    {% endif %}
+    <input type="hidden" name="action" value="search">
+    <button type="submit"{% if not ui.preview %} disabled{% endif %}>Search {{ icon('right',17) }}</button>
+  </form>
+  <p id="rc-source-hint" aria-live="polite">{% if irs %}Enter the beginning of a contractor or officer name, or a nonprofit’s nine-digit EIN.{% else %}Enter the beginning of a reported name. Narrow the results by role to separate contributions from payments.{% endif %}</p>
+  <p role="status" data-panel-error hidden>Quick search is unavailable. Open Financial search to check your access, or use the tools below.</p>
+  <noscript><p>Use Financial search to look up a name and save citations.</p></noscript>
+</section>
+{%- endmacro %}
+{% macro source_reports(ui, source, role, date_kind) -%}
+{% set reports = ui.source_reports(source, role, date_kind) %}
+{% if reports %}
+<details class="rc-reports">
+  <summary>Source reports</summary>
+  <div>
+    <p>{% if ui.preview %}Open a sample tool. The examples use fictional records.
+       {% else %}Open a report form{% if ui.access.new_tabs %} in a new tab{% endif %}. No search terms or case details are sent.{% endif %}
+       Save any edits before leaving.</p>
+    {% for url, title, hint in reports %}
+    <a href="{{ url }}" {{ new_tab(ui) }}><span>{{ title }} {{ icon('arrow' if ui.access.new_tabs and not ui.preview else 'next',15) }}</span><small>{{ hint }}</small></a>
+    {% endfor %}
+  </div>
+</details>
+{% endif %}
+{%- endmacro %}
+{% macro related_records(ui) -%}
+{% if ui %}
+  {% set actions = {
+    'legiview':'Review measures and written testimony',
+    'legiview-search':'Find a reference in legislative documents',
+    'edscanner':'Review school board meetings and documents',
+    'osint':'Review your saved captures',
+    'filestore':'Check the original file in the document library'
+  } %}
+  {% set destinations = ui.modules|selectattr('app_id', 'in', actions)|list %}
+  {% if destinations %}
+    <details class="other-records">
+      <summary>Look for evidence in other modules</summary>
+      <p class="hint">Choose where to look next. No name, case or search is sent. Check the source before drawing a connection.</p>
+      <ul>
+        {% for module in destinations %}
+        <li><a rel="noreferrer noopener" href="{{ ui.link(module.app_id) }}"{% if ui.access.new_tabs and not ui.preview %} target="_blank"{% endif %}>
+          <strong>{{ module.title }}</strong>
+          <span>{{ actions[module.app_id] }}{% if ui.access.new_tabs and not ui.preview %} · Opens in a new tab{% endif %}</span>
+        </a></li>
+        {% endfor %}
+      </ul>
+    </details>
+  {% endif %}
+{% endif %}
+{%- endmacro %}
+{% macro related_search(ui,m) -%}
+{% set advice = {
+  'legiview': 'Try the submitter or the organization they represent. Check those fields separately on the testimony record.',
+  'edscanner': 'Try a district or a named organization. Check the meeting date and the exact document version first.',
+  'osint': 'Check the spelling in the original public material. A display name or handle alone cannot identify a person.',
+  'filestore': 'Check the original file before entering a name. Scanned text can contain spelling errors.',
+  'legiview-search': 'Check the spelling in the original legislative document. A mention alone cannot establish a role.'
+} %}
+<details class="rc-related" data-related-search>
+  <summary>{{ icon('search',18) }}<span>Look up a name in financial records</span>{{ icon('next',17) }}</summary>
+  <div class="rc-source-search">
+    <p id="rc-related-advice">{{ advice[m.app_id] }}</p>
+    <form class="rc-global" data-quick-search data-module-start role="search" method="post" action="{{ ui.link('finance') }}"
+          autocomplete="off" aria-label="Look up a name in financial records">
+      <label>{{ icon('search',20) }}<input name="term" type="search" required minlength="2" maxlength="120" spellcheck="false"
+        aria-label="Name or organization" placeholder="Name or organization" aria-describedby="rc-related-advice rc-source-hint"></label>
+      <select aria-label="Search scope" name="source">
+        <option value="both">990 + campaigns</option>
+        <option value="irs">Form 990</option>
+        <option value="cfor">Campaign finance</option>
+        {% if ui.labor %}<option value="payee">Union payee</option>{% endif %}
+      </select>
+      <input type="hidden" name="action" value="search"><input type="hidden" name="role" value="">
+      <button type="submit"{% if not ui.preview %} disabled{% endif %}>Search {{ icon('right',17) }}</button>
+    </form>
+    <p id="rc-source-hint" aria-live="polite">Enter a name to check. This search uses only what you enter here.</p>
+    <p role="status" data-panel-error hidden>Quick search is unavailable. <a href="{{ ui.link('finance') }}">Open Financial search</a> to check your access.</p>
+    <noscript><p><a href="{{ ui.link('finance') }}">Open Financial search</a> to look up a name.</p></noscript>
+  </div>
+</details>
+{%- endmacro %}
+{# Only forms that wait for the user to run the report. The native Outside
+   Money landing page calculates on GET, so start from the integrated form. #}
+{% set finding_reports = {
+  'spending_review':('Spending and payee roles','Check dates, invoices and repayments. Confirm the payee before saving a finding.'),
+  'reporting_review':('Late or corrected reports','Use original filing dates. Check the latest version before saving a finding.'),
+  'oregon_law_review':('Disclosure criteria','Verify the effective dates and rule before saving. A flag alone cannot establish a violation.'),
+  'contribution_clusters':('Contributions by employer','Confirm the reported employer. A group of donations can have several explanations.'),
+  'committee_activity_patterns':('Committee activity','Check reporting windows. One payment can appear in several groups.'),
+  'investigation_patterns':('Transfer paths','Verify both legs and any reversals before saving a lead.'),
+  'rapid_transfers':('Rapid transfers','Check the committee’s other cash activity. Timing alone cannot trace the same dollars.'),
+  'coordination_patterns':('Transfer timing','Compare the reported dates and supporting IDs. Timing alone cannot establish coordination.')
+} %}
+{% macro specialist_choices(ui, m, tools) -%}
+{% set irs = m.app_id == 'irs990' %}
+{% set title = 'Detailed reports & downloads' if irs else 'Investigation desk' %}
+{# Get the protected mount from the grant-checked route. Only fixed GET paths
+   from the reviewed companion and desk are added here. #}
+{% set source = specialist_url(m.app_id, 'ask_database') %}
+{% if source.endswith('/query/ask_database') %}
+{% set root = source.removesuffix('/query/ask_database') %}
+{% set sections = [
+  ('Filings and downloads', [
+    ('nonprofit_deep_dive','Annual profile and XML','Enter one EIN. Check each filing period. Start an available ZIP download within two minutes of viewing the profile.'),
+    ('ngo_ein_by_name','Organization names','Check state, year and alternate names before choosing an EIN.'),
+    ('filings_by_eins','Returns by EIN','Compare tax periods and filing IDs. Check for an amended return before using a total.'),
+    ('ngo_core_data_lookup','Annual financial figures','Compare the same return type and period. Missing figures can differ from reported zeros.'),
+    ('investigative_discovery','Filing screening','Choose “All” to require every condition on one filing. Check the full export when the preview is partial.'),
+    ('fraud_risk_dashboard','Indicators and peer comparison','The form starts with local data. Live checks can share organization identifiers with federal sources. Treat flags as leads.')]),
+  ('People and grants', [
+    ('ngo_contractors_out','Contractor payments','Check the service and compensation for each filing. Keep separate rows even when the name repeats.'),
+    ('people_lookup_v2','People and roles','Compare titles and reporting periods. An officer and a contractor can share a name.'),
+    ('ngo_related_orgs_sched_r','Related organizations','Check the Schedule R relationship separately from any reported transactions.'),
+    ('ngo_grants_out','Grants paid','Compare the filed recipient with the reviewed match. Keep the payment ID for each grant.'),
+    ('ngo_grants_in','Grants received','Check missing EINs and recipient aliases before drawing conclusions about coverage.'),
+    ('ngo_grants_io','Grants in both directions','Use payment IDs to check for overlap before adding payments and receipts.')]),
+  ('Union reports', [
+    ('olms_union_deep_dive','Union profile and officers','Confirm the union file number, affiliation and reporting period before comparing compensation.'),
+    ('olms_vendors_paid','Vendors and itemized payments','Compare annual and itemized amounts. Adding them together can count a payment twice.'),
+    ('olms_grants_paid','Union grants','Check the recipient and purpose. Compare code 503 grants separately from vendor payments.'),
+    ('olms_counterparty_explorer','Recipients and aliases','Compare the reported name, location and recipient ID. Preserve ambiguous candidates.'),
+    ('olms_filing_compliance','Filing history and gaps','Check the report period, receipt date and amendments before treating a filing as missing.'),
+    ('olms_irs_match_audit','Union to EIN matches','Compare the union file number with the EIN. Review match status and confidence before relying on a link.'),
+    ('olms_import_audit','Union data quality','Review skipped and duplicate records before using totals. This audit cannot run an import.')]),
+  ('Lobbying and research', [
+    ('lobbying_political_activity','Schedule C disclosures','Check political activity separately from lobbying. Keep the filing period with each amount.'),
+    ('federal_lobbying','Federal lobbying','Submitting a name sends it to LDA.gov. Choose the registrant or client carefully. Results are limited to 50 candidates per role.'),
+    ('ask_database','Research and SQL','Choose a listed question or read-only SQL. A model may receive a submitted question. Keep private details out of prompts.'),
+    ('stats','Release statistics','Check filing, grant, union and audit coverage. Only IRS administrators can see import status. Imports are disabled here.')])
+] if irs else [] %}
+<button type="button" class="rc-specialist-open" hidden data-specialist-open aria-haspopup="dialog" aria-controls="rc-task-dialog">
+  {{ icon('document' if irs else 'cases',18) }}<span>{{ title }}</span>{{ icon('next',15) }}
+</button>
+<details class="rc-section" data-specialist-fallback>
+  <summary>{{ title }}</summary>
+  {% if irs %}
+  <p>Check the filed name first. Submitting or exporting a federal search can send names to LDA.gov.</p>
+  <a class="rc-inline" data-task-source="federal_lobbying" href="{{ specialist_url('irs990','federal_lobbying') }}" {{ new_tab(ui) }}>Open the original federal lobbying form {{ icon('arrow' if ui.access.new_tabs else 'right',14) }}</a>
+  {% for group, entries in sections %}
+    <h3>{{ group }}</h3>
+    {% for key, label, note in entries if key in tools or key in ('federal_lobbying','stats') %}
+    <a class="rc-inline" data-specialist-source="{{ key }}" href="{{ root }}/reports/{{ 'stats' if key == 'stats' else 'query/' ~ key }}" {{ new_tab(ui) }}>{{ label }} {{ icon('arrow' if ui.access.new_tabs else 'right',14) }}</a>
+    <p>{{ note }}</p>
+    {% endfor %}
+  {% endfor %}
+  {% else %}
+  <p>Open the editor with JavaScript enabled. Otherwise use Campaign investigations in the tool list. Check the selected workspace before editing. It may be shared.</p>
+  <a class="rc-inline" data-specialist-source="desk" href="{{ root }}/console-review" {{ new_tab(ui) }}>Open the investigation desk {{ icon('arrow' if ui.access.new_tabs else 'right',14) }}</a>
+  <p>Opening saved findings reads the selected workspace. Campaign decisions stay separate from private cases.</p>
+  <a class="rc-inline" data-task-source="saved_findings" href="{{ specialist_url('cfor','saved_findings') }}" {{ new_tab(ui) }}>Open saved findings {{ icon('arrow' if ui.access.new_tabs else 'right',14) }}</a>
+  {% endif %}
+</details>
+<template data-specialist-menu>
+  <p>{{ 'Choose a report to see its options. You can review the form before running a search.' if irs else 'Check the active campaign workspace before editing. It can be shared. Campaign findings stay separate from private cases.' }}</p>
+  <label for="rc-specialist-select">{{ 'Report' if irs else 'What do you want to do?' }}</label>
+  <select id="rc-specialist-select" autocomplete="off">
+    {% if irs %}
+    {% for group, entries in sections %}
+    <optgroup label="{{ group }}">
+      {% for key, label, note in entries if key in tools or key in ('federal_lobbying','stats') %}
+      <option value="{{ key }}" data-note="{{ note }}">{{ label }}</option>
+      {% endfor %}
+    </optgroup>
+    {% endfor %}
+    <optgroup label="Other options">
+      <option value="original" data-source="task-federal_lobbying" data-note="Check the IRS filing name first. Submitting the original search can send names to LDA.gov. Exporting can repeat it.">Original federal lobbying search</option>
+      <option value="model" data-source="task-model" data-note="A model may receive questions. Only IRS administrators can change model settings.">Follow-up questions and model settings</option>
+      <option value="directory" data-note="The directory checks your IRS role. Only IRS administrators can refresh the tool list or access import settings. Imports are disabled on this release.">Full tool directory</option>
+    </optgroup>
+    {% else %}
+    <optgroup label="Edit and report">
+      <option value="edit" data-source="desk" data-note="Choose “Open investigations” and check the workspace badge. Create or select an investigation. Review its name, status and question before confirming.">Create or edit an investigation</option>
+      <option value="findings" data-source="desk" data-note="Open an investigation and filter by exact ID. Confirm the destination once. Reassigning moves a finding within that workspace. Excluding keeps the record.">Label, assign or exclude findings</option>
+      <option value="followup" data-source="desk" data-note="Open an investigation and choose “Review active follow-ups”. Reopen the desk after 15 minutes or a conflict and check the latest saved changes.">Review active follow-ups</option>
+      <option value="export" data-source="desk" data-note="Open an investigation. “Preview findings report” uses filtered, saved values. Check whether to include notes. Use “Evidence CSV” for all evidence rows.">Print or export evidence</option>
+    </optgroup>
+    <optgroup label="Workspace and saved work">
+      <option value="saved" data-source="task-saved_findings" data-note="Opening this view loads the selected workspace. Check existing findings before replacing notes or assignments.">Find saved campaign work</option>
+      <option value="workspace" data-source="task-investigations" data-note="Opening this view loads the active workspace. Only campaign administrators can switch between shared and personal work. Reopen the desk after switching.">Check or change workspace</option>
+      <option value="model" data-source="task-model" data-note="A model may receive your question. Omit private details. Only campaign administrators can change model settings.">Ask questions and review model settings</option>
+      <option value="directory" data-note="The directory checks your campaign role. Only campaign administrators can refresh the tool list. Refreshing the list leaves the published transactions unchanged.">Full tool directory</option>
+    </optgroup>
+    <optgroup label="Review a new finding">
+      {% for key, (label, note) in finding_reports.items() if key in tools %}
+      <option value="{{ key }}" data-note="{{ note }}">{{ label }}</option>
+      {% endfor %}
+      {% if 'outside_money' in tools %}
+      <option value="outside_money" data-source="task-outside_money" data-note="Run the report for a committee. Choose Review lead on a result to check IDs and open the campaign form.">Outside money</option>
+      {% endif %}
+    </optgroup>
+    {% endif %}
+  </select>
+</template>
+<template data-specialist-cta>
+  <div class="rc-specialist-action">
+    <strong>{{ 'Detailed report' if irs else 'Campaign workspace' }}</strong>
+    <p aria-live="polite"></p>
+  </div>
+</template>
+{%- endif %}
+{%- endmacro %}
+{% macro financial_tasks(ui, m, tools) -%}
+{# Steps reference the authorized links rendered on this page. Never construct
+   a second URL or carry a search term between reports. #}
+{% set irs = m.app_id == 'irs990' %}
+{% set follow = {
+    'contractor':'ngo_contractors_out','profile':'nonprofit_deep_dive','grants':'ngo_grants_io',
+    'union':'olms_vendors_paid','lobbying':'federal_lobbying','ask':'ask_database'
+  } if irs else {
+    'work':'edit','payment':'spending_review','committee':'committee_activity_patterns',
+    'transfers':'investigation_patterns','disclosures':'oregon_law_review'
+  } %}
+{% set available = tools|list + ['model', 'federal_lobbying' if irs else 'saved_findings'] %}
+{% if not irs and m.tools|selectattr('key','equalto','investigations')|list %}
+  {% set available = available + ['investigations'] %}
+{% endif %}
+{% set paths = [
+  ('contractor','people','Trace a contractor',[
+    ('ngo_ein_by_name','Find the nonprofit by name and confirm its address and nine-digit EIN.'),
+    ('filings_by_eins','Check the tax year, filing ID and period end. Look for an amended return.'),
+    ('ngo_contractors_out','Keep the name and service as filed. The amount may cover several payments.'),
+    ('people_lookup_v2','Check the same name on other returns. Distinguish contractors from officers.')]),
+  ('profile','activity','Review a nonprofit',[
+    ('ngo_ein_by_name','Confirm the EIN before comparing filings across years.'),
+    ('ngo_core_data_lookup','Compare revenue, expenses and assets across the same return type.'),
+    ('nonprofit_deep_dive','Check trends against the filing periods and reported compensation.'),
+    ('fraud_risk_dashboard','Check each indicator against the cited filing. A flag alone cannot establish wrongdoing.')]),
+  ('grants','finance','Follow a grant',[
+    ('ngo_grants_out','Use the grantmaker’s EIN. Record the recipient EIN, amount and tax year.'),
+    ('ngo_grants_in','Look up the recipient by EIN. A missing or incorrect EIN can hide a payment.'),
+    ('ngo_grants_io','Compare both directions. Check payment counts before adding amounts.')]),
+  ('union','list','Check union payments',[
+    ('olms_union_deep_dive','Confirm the union file number and reporting period.'),
+    ('olms_vendors_paid','Use the same file number and period end year. Annual totals can already include itemized payments.'),
+    ('olms_counterparty_explorer','Search the payee name and compare other possible matches. Check the recipient ID before combining records.')]),
+  ('lobbying','legiview','Check lobbying',[
+    ('ngo_ein_by_name','Confirm the nonprofit’s filed name and EIN.'),
+    ('lobbying_political_activity','Check Schedule C and the reporting year. A blank field differs from zero.'),
+    ('federal_lobbying','Submitting a search can send names to LDA.gov. Exporting can repeat it. Check the registrant and client separately.')])
+] if irs else [
+  ('payment','people','Trace a payment',[
+    ('contributor_payee_search','Choose Contributor for donations or Payee for spending. Keep the filer, transaction and original IDs.'),
+    ('committee_statement_history','Check the name on committee statements. A statement’s effective date alone cannot establish someone’s tenure.'),
+    ('amended_transaction_chains','Use the three IDs to check for corrections. Never add amounts from different versions of one transaction.')]),
+  ('committee','cfor','Review a committee',[
+    ('filer_lookup','Confirm the committee name and keep any leading zeros in the filer ID.'),
+    ('filer_money_flow_summary','Compare incoming and outgoing amounts for the same filer and period.'),
+    ('spending_review','Review repeated payments and recorded roles. Check each payment date before inferring a relationship.')]),
+  ('transfers','finance','Follow transfers',[
+    ('committee_transfers','Identify both committees. Record the direction, amount and transaction date.'),
+    ('rapid_transfers','Check dates and amounts around the transfer. Timing alone cannot trace the same dollars.'),
+    ('investigation_patterns','Review each step of a transfer path against the original records.')]),
+  ('disclosures','document','Check disclosures',[
+    ('reporting_review','Review reporting dates and amendments. Incomplete chains can be absent.'),
+    ('oregon_law_review','Check the cited criteria and applicable dates. Treat possible matches as leads.'),
+    ('penalty_notices','Read the final order and case status. A penalty can be waived.')]),
+  ('work','saved','Reopen campaign work',[
+    ('saved_findings','Review saved findings. Check the selected workspace before editing.'),
+    ('investigations','Open campaign investigations to review the question, assigned work and related findings.')])
+] %}
+{% set paths = paths + [('ask','help','Ask a custom question',[
+  ('ask_database','Write a read-only SQL query. Validate it first, then choose whether to preview results.'),
+  ('model','Ask in plain language. A configured model may receive your question. Keep private material out of prompts.')])] %}
+<section class="rc-paths" data-task-picker hidden aria-labelledby="rc-path-title">
+  <h2 id="rc-path-title">Start with a task</h2>
+  <div class="rc-path-choices">
+    {% for key, symbol, title, steps in paths %}
+    {% if not steps|map(attribute=0)|reject('in',available)|list %}
+    <button type="button" data-task-choice="{{ key }}"{% if key in follow %} data-specialist-choice="{{ follow[key] }}"{% endif %} aria-haspopup="dialog" aria-controls="rc-task-dialog">
+      {{ icon(symbol,18) }}<span>{{ title }}</span>{{ icon('next',15) }}
+    </button>
+    <template>
+      {% if key == 'work' %}
+      <p>Saved findings and investigations read the selected workspace. It can be shared. Campaign findings stay separate from private cases.</p>
+      {% elif key == 'ask' %}
+      <p>Choose a method. Review the proposed query and its scope before running it.</p>
+      {% else %}
+      <p>Start at any step. Each report opens a blank form{% if ui.access.new_tabs %} in a new tab{% endif %}.</p>
+      {% endif %}
+      <ol class="rc-path-steps">
+        {% for tool, hint in steps %}
+        <li data-task-step="{{ tool }}">
+          <span aria-hidden="true">{{ icon('next',16) if key in ('work','ask') else loop.index }}</span>
+          <p>{{ hint }}</p>
+        </li>
+        {% endfor %}
+      </ol>
+    </template>
+    {% endif %}
+    {% endfor %}
+  </div>
+  <dialog class="rc-path-dialog" id="rc-task-dialog" aria-labelledby="rc-path-heading">
+    <header><h2 id="rc-path-heading"></h2>
+      <button type="button" class="rc-symbol" data-close aria-label="Close task">{{ icon('close') }}</button>
+    </header>
+    <div data-task-content></div>
+    {% if ui.can_search %}
+    <footer>
+      <p>Enter the name again and choose <strong>{{ 'Campaign finance' if irs else 'Form 990' }}</strong> to compare sources. A shared name is only a lead.</p>
+    </footer>
+    {% endif %}
+  </dialog>
+</section>
+{%- endmacro %}
+{% macro hub(ui,m,reports={}) -%}
+{% set viewer = m.app_id in ('filestore','legiview-search') %}
+{% set guided = specialist_url is defined and m.app_id in ('irs990','cfor') and 'ask_database' in reports.get(m.app_id, ()) %}
+<div class="rc-intro">
+  {{ module_icon(m.icon) }}
+  <div><h1>{{ m.title }}</h1><p>{{ m.summary }}</p></div>
+  {% if viewer %}
+    <a class="rc-btn" href="{{ ui.launch(m) }}" {{ new_tab(ui) }}>Open search {{ icon('arrow' if ui.access.new_tabs else 'right',17) }}</a>
+  {% else %}
+    <span class="rc-tool-actions">
+      <button type="button" class="rc-btn" data-browse-tools aria-controls="rc-module-tools" hidden>Browse tools {{ icon('down',16) }}</button>
+      {% set start = 'View sample report' if ui.preview else 'Full tool directory' if m.app_id in ('irs990','cfor') else 'Module home' %}
+      <a class="rc-inline" href="{{ ui.launch(m) }}" {{ new_tab(ui) }}{% if guided %} data-specialist-source="directory"{% endif %}>{{ start }} {{ icon('arrow' if ui.access.new_tabs else 'right',16) }}</a>
+    </span>
+  {% endif %}
+</div>
+{% if ui.can_search and m.app_id in ('irs990','cfor') %}
+{{ record_search(ui,m) }}
+{% endif %}
+{% if m.app_id=='legiview' and 'legiview-search' in ui.access.modules %}
+<a class="rc-bridge" href="{{ ui.link('legiview-search') }}">{{ icon('legiview-search') }}<div><strong>Legislative documents</strong><span>Search the full text of indexed legislative records.</span></div>{{ icon('right') }}</a>
+{% endif %}
+{% if guided %}
+<div class="rc-financial-start">
+  {{ financial_tasks(ui,m,reports[m.app_id]) }}
+  <div class="rc-path-options">
+{% endif %}
+{{ report_menu(ui,m,reports) }}
+{% if guided %}
+{{ specialist_choices(ui, m, reports[m.app_id]) }}
+  </div>
+</div>
+{% endif %}
+{% if viewer %}{{ tool_list(ui,m) }}{% else %}
+<div id="rc-module-tools" tabindex="-1">
+  {% if m.groups|length > 1 %}{{ tool_filter(m.groups,grouped=true) }}{% endif %}
+  {{ tool_list(ui,m,reports=reports) }}
+</div>
+{% endif %}
+{% if ui.can_search and m.app_id in ('legiview','edscanner','osint','legiview-search','filestore') %}
+{{ related_search(ui,m) }}
+{% endif %}
+{% if m.app_id == 'cfor' and ui.can_search %}
+<section class="rc-prose"><h2>Where is my work saved?</h2>
+<p><strong>Campaign investigations</strong> opens findings in your selected campaign workspace. Use <a href="{{ ui.link('cases') }}">My cases</a> for private citations and reviews saved from Financial search. The two collections stay separate.</p></section>
+{% endif %}
+{% if m.app_id in ('filestore','legiview-search') %}
+<section class="rc-prose"><h2>Working with documents</h2>
+<p>This search covers only the {{ 'legislative collection' if m.app_id=='legiview-search' else 'document library' }}. Open a result to review its contents. Check the original before relying on extracted text, especially on scanned pages.</p>
+<p>For a citation, keep the file name, version, page number and the date you reviewed it. Access to the original is checked separately on each request.</p></section>
+{% endif %}
+{%- endmacro %}
+{% macro directory(ui,reports={}) -%}
+<div class="rc-heading"><h1>All tools</h1></div>
+{% set modules = ui.modules %}
+{% if modules %}
+{{ tool_filter(modules) }}
+{% else %}
+<p class="rc-quiet">No tools are assigned to this account.</p>
+{% endif %}
+{% for m in modules %}
+<section class="rc-dirgroup" data-tool-module="{{ m.app_id }}">
+  <div class="rc-dir-title">
+    <a class="rc-dirhead" href="{{ ui.link(m.app_id) }}">{{ module_icon(m.icon) }}<h2>{{ m.title }}</h2>{{ icon('next',17) }}</a>
+    {% set count = m.tools|length + supplements.get(m.app_id, ())|selectattr(1,'in',reports.get(m.app_id, ()))|list|length %}
+    <span data-tool-count>{{ count }} tool{{ '' if count == 1 else 's' }}</span>
+  </div>
+  {{ tool_list(ui,m,directory=true,reports=reports) }}
+</section>
+{% endfor %}
+{%- endmacro %}
+{% macro admin(ui) -%}
+<div class="rc-heading"><h1>Administration</h1></div>
+<div class="rc-cards">
+{% for key,label,symbol,detail in [('users','Users and access','people','Manage accounts, access and administrator roles.'),('registry','Module registry','grid','Review registrations and manage module availability.'),('audit','Activity history','clock','Review sign-ins and changes to permissions.')] %}
+  <a class="rc-card" href="{{ ui.link(key) }}">{{ module_icon(symbol) }}<div><h3>{{ label }}</h3><p>{{ detail }}</p></div>{{ icon('next',17) }}</a>
+{% endfor %}
+</div>
+<section class="rc-prose"><h2>Account security</h2>
+<p>Every user, including administrators, can enable or disable two-factor authentication for their own account.</p>
+<p><a class="rc-inline" href="{{ ui.link('security') }}{% if not ui.preview %}#two-factor{% endif %}" rel="noreferrer">Manage my 2FA {{ icon('right',17) }}</a></p>
+<a class="rc-inline" href="{{ ui.link('account') }}">My account {{ icon('right',17) }}</a></section>
+{%- endmacro %}
+{% macro walkthrough(ui, m, reports) -%}
+{% set instructions = {
+ 'irs990':('Who did a nonprofit pay?', 'ngo_contractors_out', [
+    'Find the nonprofit’s EIN and choose the tax year on the contractor report.',
+    'Check the filing and service description. The filer’s address may differ from the contractor’s.',
+    'A reported compensation amount covers a period. Keep it separate from individual payments.']),
+ 'cfor':('Did money go in or out?', 'contributor_payee_search', [
+    'Search a reported name, then compare spellings, committee IDs and transaction dates.',
+    'Check the original transaction ID and any amendments before using an amount.',
+    'An employer mention identifies a reported affiliation. It does not show who contributed.']),
+ 'legiview':('Who submitted testimony?', 'bills', [
+    'Choose the legislative session before opening a measure. Bill numbers can repeat.',
+    'Select Review written testimony. Distinguish the submitter from any organization they represent.',
+    'Check the source document and version. A missing file limits what you can verify.']),
+ 'edscanner':('What happened at a board meeting?', 'meetings', [
+    'Find the district and meeting. Select Review meeting evidence to check the agenda and attachments.',
+    'Compare the reported date with the archive’s first observation and any later versions.',
+    'Read the minutes before treating a proposal as an adopted decision.']),
+ 'osint':('What did I capture earlier?', 'resources', [
+    'Choose Search my saved captures in Resources. This uses retained items without contacting providers.',
+    'Filter by text or author. The view checks the most recent 100 matches and can show excerpts.',
+    'Compare the source and capture times. A later collection can change the stored text.']),
+ 'filestore':('Where does the document say that?', 'search', [
+    'Search the document library for a distinctive phrase and try alternate spellings.',
+    'Open the original and check the page. Text extraction can miss scans and tables.',
+    'Keep the collection, filename, edition, page and review date with your notes.']),
+ 'legiview-search':('Where else does a bill appear?', 'search', [
+    'Search the legislative document collection for a bill number, name or distinctive phrase.',
+    'Check the session, document date and page against the original.',
+    'A mention alone does not establish who sponsored a bill or submitted testimony.'])
+} %}
+{% set title, key, steps = instructions[m.app_id] %}
+{% set first = m.tools|selectattr('key','equalto',key)|first %}
+{% set start = {
+ 'irs990':('ngo_ein_by_name','Find a nonprofit’s EIN','Search by nonprofit name. Check the address before choosing its nine-digit EIN.'),
+ 'cfor':('transactions_search','Search campaign transactions','Search for a name. Check the committee, transaction date and whether the money was received or spent.'),
+ 'legiview':('bills','Find a bill','Find a bill in the right legislative session. The same bill number can appear in different years.'),
+ 'edscanner':('districts','Find a district','Find the district, then follow its board records to the meeting date and agenda.'),
+ 'osint':('captures','Search retained captures','Start with captures in your own workspace. This search does not contact providers.')
+}.get(m.app_id) %}
+{% set integrated = start and start[0] in reports.get(m.app_id, ()) %}
+{% set next_step = {
+ 'irs990':'Choose Filings by EIN, then Contractors. Check the tax year and service description before using an amount.' if 'filings_by_eins' in reports.get('irs990', ()) and 'ngo_contractors_out' in reports.get('irs990', ()) else 'Use the EIN and tax year to check the contractor list on the nonprofit’s Form 990.',
+ 'legiview':'Open Testimony and documents. Distinguish the submitter from any organization they represent.',
+ 'osint':'Choose X or YouTube, or filter by account. The report checks your 100 newest matches and shows retained metadata.'
+}.get(m.app_id) %}
+<details class="rc-walkthrough" data-guide-module="{{ m.app_id }}">
+  <summary>{{ module_icon(m.icon) }}<span><small>{{ m.title }}</small><strong>{{ title }}</strong></span>{{ icon('down',18) }}</summary>
+  <div>
+    <ol>{% for text in steps %}<li>{% if integrated and loop.first %}{{ start[2] }}{% elif integrated and next_step and loop.index == 2 %}{{ next_step }}{% else %}{{ text }}{% endif %}</li>{% endfor %}</ol>
+    <a class="rc-inline" href="{{ ui.base ~ '/pilot/module/' ~ m.app_id ~ '/' ~ start[0] if integrated else ui.tool(m,first) }}" {{ new_tab(ui) }}>{{ start[1] if integrated else first.title }} {{ icon('arrow' if ui.access.new_tabs else 'right',16) }}</a>
+  </div>
+</details>
+{%- endmacro %}
+{% macro guide(ui, reports={}) -%}
+<div class="rc-heading"><h1>Research guide</h1>
+{% if ui.modules %}<a class="rc-btn" href="{{ ui.link('tools') }}">{{ icon('search',17) }}Find a tool</a>{% endif %}
+</div>
+{% if ui.modules %}
+<section class="rc-guide-start" aria-label="Investigations by question">
+  <h2>Start with a question</h2>
+  <p>Choose a question for the steps and a link to the relevant tool.</p>
+  <div>
+    {% if ui.can_search %}
+    <details class="rc-walkthrough" data-guide-finance{% if ui.preview %} open{% endif %}>
+      <summary>{{ module_icon('search') }}<span><small>Financial search</small><strong>Does a contractor appear in campaign records?</strong></span>{{ icon('down',18) }}</summary>
+      <div>
+        <ol>
+          <li>Choose <strong>{{ 'IRS filings' if ui.preview else 'Form 990' }}</strong>. Enter the beginning of a contractor’s name or a nonprofit’s nine-digit EIN. Open <strong>Citation details</strong> to check the filing ID, tax year and service.</li>
+          <li>On the contractor, choose <strong>Save citation</strong> to keep that record in a private case. Use <strong>Search campaign records</strong> to check contributions, payments, employer mentions and committee roles separately.</li>
+          <li>Choose <strong>Compare with starting record</strong>. Check spellings, dates and amounts. A shared name is only a lead.</li>
+          <li>Choose or create a case. <strong>Save selected result</strong> keeps only the campaign record. Once a case is open, use <strong>Save starting record</strong> if the contractor is missing. Review each citation separately.</li>
+          <li>Choose <strong>Return to this result</strong>, then <strong>Search IRS filings</strong> to run a fresh search using the campaign name.</li>
+        </ol>
+        <p>Looking only for payments? Use <strong>Check campaign payees</strong> on the contractor results to check up to three names at once.</p>
+        <a class="rc-inline" href="{{ ui.link('finance') }}">Open Financial search {{ icon('right',16) }}</a>
+      </div>
+    </details>
+    {% endif %}
+    {% for m in ui.modules %}{{ walkthrough(ui,m,reports) }}{% endfor %}
+  </div>
+</section>
+{% endif %}
+<section class="rc-prose">
+  <h2>Find the right source</h2>
+  <p>The dashboard shows the modules assigned to you. {% if ui.modules %}Choose <a href="{{ ui.link('tools') }}">Find a tool</a> or press <kbd>/</kbd> to filter reports by keyword. This searches tool descriptions, never your evidence.{% endif %}</p>
+  {% if ui.can_search %}
+  {% if ui.labor %}
+  <h2>Working with union reports?</h2>
+  <p>Select <strong>Union file no.</strong> to find reports by file number. Open a period to see annual payees, or start with <strong>Union payee</strong> and match the capitalization of the reported name. A shared payee signature is a lead. Do not add itemized payments to a reported annual total.</p>
+  {% endif %}
+  <h2>Return to your work</h2>
+  <p><a href="{{ ui.link('saved') }}">Saved searches</a> rerun the same criteria against the currently available records. <a href="{{ ui.link('cases') }}">Cases</a> preserve cited snapshots and review history. The financial workspace requires both source grants and a personal campaign finance workspace.</p>
+  <p>In a case, use <strong>Find saved evidence</strong> to locate a name, date or saved decision. Compare two citations to check roles. The chronology distinguishes filings, payments and reporting periods. Follow a citation number back to the exact record.</p>
+  <p>Search spellings can differ across sources. Retain competing leads and explain uncertainty. Exported copies stay on your device even if access changes.</p>
+  {% endif %}
+  <h2>Keep your work private</h2>
+  <p>Manage sign-in security from <a href="{{ ui.link('account') }}">My account</a>. Sign out after using a shared computer. If a module is missing, ask an administrator to verify your access.</p>
+</section>
+{%- endmacro %}

@@ -1,0 +1,239 @@
+"""M227 offline contract. The separate single_host_lab uses a real expanded kit."""
+
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+from secrets import token_urlsafe
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+from deploy.single_host import profile, serve
+from research_console.module_bundles import EXPANDED
+from research_console.module_registry import Registry
+
+
+def write(path, raw):
+    path.touch(mode=0o600, exist_ok=False)
+    path.write_bytes(raw)
+    return path
+
+
+class SingleHost(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.kit = self.root / "kit"
+        self.runtime = self.kit / "runtime"
+        package = self.runtime / "research_console"
+        package.mkdir(parents=True)
+        # Tiny inert selection for file-policy tests. No Python code executed.
+        lines = []
+        for name in ("__init__.py", "module_bundles.py", "module_server.py"):
+            data = b"# fixture"
+            write(package / name, data)
+            lines.append(f"{sha256(data).hexdigest()}  research_console/{name}\n")
+        manifest = "".join(lines).encode()
+        digest = sha256(manifest).hexdigest()
+        write(self.runtime / "SHA256SUMS", manifest)
+        write(self.kit / "READY", ("research-console/1 " + digest + "\n").encode())
+        self.registry = Registry(self.kit / "registry", EXPANDED)
+        self.registry.initialize()
+        for module in EXPANDED:
+            self.registry.install(module.module_id, module.version)
+        cases = self.root / "cases"
+        cases.mkdir(mode=0o700)
+        captures = self.root / "published"
+        captures.mkdir(mode=0o700)
+        write(captures / ".osint-release", b"rc-osint-v1:test\n")
+        self.proxy = write(self.root / "proxy", token_urlsafe(32).encode())
+        self.directory = write(self.root / "directory", token_urlsafe(32).encode())
+        self.cfg = dict(release=str(self.kit), manifest=digest, installation=str(uuid4()),
+                        origin="https://console.invalid:8453", manager="https://console.invalid",
+                        proxy_file=str(self.proxy), directory_file=str(self.directory), cases=str(cases),
+                        port=18253, sources={key: {"label": "test", "path": str(
+                            captures if key == "osint" else write(self.root / (key + ".db"), b"x" * 100))}
+                            for key in profile.SOURCES})
+        self.file = write(self.root / "profile.json", profile.encode(self.cfg))
+
+    @patch("subprocess.run")
+    def test_complete_install_uses_only_registered_tool_paths(self, external):
+        external.return_value.returncode = 0
+        cfg = profile.load(self.file)
+        if os.name == "nt":
+            external.assert_called_once()
+            self.assertEqual(json.loads(external.call_args.kwargs["input"]),
+                             [str(self.file), cfg["cases"], str(self.proxy), str(self.directory),
+                              cfg["sources"]["osint"]["path"]])
+            external.return_value.returncode = 1
+            with self.assertRaisesRegex(ValueError, "private Windows ACL"):
+                profile.load(self.file)
+        else:
+            external.assert_not_called()
+        routes = profile.routes(cfg)
+        for module in EXPANDED:
+            base = "/module/" + module.module_id
+            self.assertFalse(routes[base])
+            self.assertEqual({path[len(base) + 1:] for path, post in routes.items()
+                              if post and path.startswith(base + "/")}, set(module.tools))
+        self.assertEqual(sum(routes.values()), 62)  # 60 tools, cases and combined
+        self.assertEqual(len(routes), 75)
+        for path in ("/pilot/", "/finance", "/static/irs-review.js", "/module/cfor/import"):
+            self.assertNotIn(path, routes)
+        env = profile.environment(cfg)
+        self.assertEqual(env["RC_MODULE_REPORTS"], "expanded")
+        self.assertEqual(env["RC_MODULE_CFOR_MODE"], "new")
+        self.assertEqual(env["RC_MODULE_EDSCANNER_MODE"], "new")
+        self.assertEqual(env["RC_MODULE_OSINT_MODE"], "published")
+        self.assertNotIn("RC_REPORT_PILOT", env)
+        self.assertNotIn("RC_IRS_PILOT", env)
+        self.assertNotIn(self.proxy.read_text(), repr(env))
+        self.assertNotIn(self.directory.read_text(), repr(env))
+
+    def test_enabled_is_distinct_from_configured(self):
+        sources = dict(self.cfg["sources"])
+        del sources["union"]
+        del sources["edscanner"]
+        self.registry.disable("cfor")
+        routes = profile.routes(dict(self.cfg, sources=sources))
+        self.assertFalse(any("/olms_" in p or p.startswith(("/module/edscanner", "/module/cfor")) for p in routes))
+        self.assertNotIn("/combined", routes)
+        self.assertIn("/module/irs990/ngo_contractors_out", routes)
+        self.assertFalse(any("/module/" in p for p in profile.routes(dict(self.cfg, sources={}))))
+
+    def test_exact_registry_only_and_no_published_alias(self):
+        reg = self.kit / "registry" / "rc-module-irs990.json"
+        record = json.loads(reg.read_bytes())
+        for change in (dict(grant="cfor"), dict(tools=["unknown"]), dict(state="disabled", api=2)):
+            reg.write_bytes(profile.encode(dict(record, **change)))
+            with self.assertRaises(ValueError):
+                profile.validate(self.cfg)
+        reg.write_bytes(profile.encode(record))
+        (self.runtime / "research_console/module_server.py").write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            profile.validate(self.cfg)
+
+    def test_no_unreviewed_files_or_competing_profile_fields(self):
+        write(self.runtime / "shadow.py", b"extra")
+        with self.assertRaises(ValueError):
+            profile.validate(self.cfg)
+        self.file.write_bytes(b'{"manager":"a","manager":"b"}')
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            profile.load(self.file)
+
+    def test_invalid_hosts_ports_tokens_and_path_intersections(self):
+        for fields in ({"manager": "https://console.invalid:443"},
+                       {"manager": "https://console.invalid\n"}, {"origin": "https://other.invalid:8453"},
+                       {"origin": "https://console.invalid:8453/"}, {"origin": "https://console.invalid:8451"},
+                       {"origin": "https://console.invalid:08453"}, {"port": 5190}, {"port": 8453},
+                       {"port": 65536}, {"port": True}, {"installation": "a"},
+                       {"directory_file": str(self.proxy)}, {"proxy_file": str(self.kit / "proxy")},
+                       {"cases": str(self.root)}, {"cases": str(self.kit / "runtime")},
+                       {"cases": str(self.root / "cases/../cases")}, {"cases": str(self.root / "published")},
+                       {"sources": {"union": self.cfg["sources"]["union"]}}, {"debug": True},
+                       {"manifest": "a" * 64}):
+            with self.subTest(key=next(iter(fields))), self.assertRaises(ValueError):
+                profile.validate(dict(self.cfg, **fields))
+        for token in (self.directory.read_bytes(), b"*" * 43, b"x" * 42, b"x" * 43 + b"\n"):
+            self.proxy.write_bytes(token)
+            with self.assertRaises(ValueError):
+                profile.validate(self.cfg)
+
+    def test_snapshot_preflight_is_metadata_only_and_refuses_open_publication(self):
+        write(self.root / "irs.db-wal", b"busy")
+        with self.assertRaises(ValueError):
+            profile.validate(self.cfg)
+        sources = {"irs": self.cfg["sources"]["irs"], "cfor": self.cfg["sources"]["irs"]}
+        with self.assertRaisesRegex(ValueError, "overlapping"):
+            profile.validate(dict(self.cfg, sources=sources))
+
+    @patch("subprocess.run")
+    def test_route_render_separates_credentials_and_rotation(self, external):
+        # The offline runner forbids child processes. The native rehearsal
+        # exercises the real Windows permissions check in a private directory.
+        external.return_value.returncode = 0
+        folder = self.root / "edge"
+        profile.render(self.cfg, folder)
+        path = folder / "nginx.conf"
+        block = path.read_text(encoding="ascii")
+        self.assertEqual(block.count("proxy_pass_request_headers off;"), 2)
+        self.assertIn("proxy_pass http://127.0.0.1:18253/;", block)
+        self.assertIn("auth_request /_rc_single_check;", block)
+        allowed = re.search(r'if \(\$request_uri !~ "([^"]+)"\)', block)[1]
+        for route in profile.routes(self.cfg):
+            self.assertRegex(profile.MOUNT + route, allowed)
+        for invalid in ("/module/irs990/ask_database/", "/guide?x=1", "/%67uide", "/combined/unrecognized",
+                        "/pilot/module/cfor", "/static/modulesXcss"):
+            self.assertNotRegex(profile.MOUNT + invalid, allowed)
+        original = self.proxy.read_bytes()
+        self.assertNotIn(original, path.read_bytes())
+        self.assertFalse((folder / "nginx-key.conf").exists())
+        with self.assertRaises(FileExistsError):
+            profile.render(self.cfg, folder)
+        if os.name == "nt":
+            external.return_value.returncode = 1
+            with self.assertRaisesRegex(ValueError, "private Windows ACL"):
+                profile.stage_key(self.cfg, folder)
+            self.assertFalse((folder / "nginx-key.conf").exists())
+            self.assertEqual(json.loads(external.call_args.kwargs["input"]), [str(folder), str(self.proxy)])
+            external.return_value.returncode = 0
+        profile.stage_key(self.cfg, folder)
+        with self.assertRaises(ValueError):
+            profile.stage_key(self.cfg, folder)
+        self.proxy.write_bytes(token_urlsafe(32).encode())
+        next_folder = self.root / "next"
+        profile.render(self.cfg, next_folder)
+        profile.stage_key(self.cfg, next_folder)
+        self.assertIn(original, (folder / "nginx-key.conf").read_bytes())
+        self.assertNotIn(original, (next_folder / "nginx-key.conf").read_bytes())
+        self.assertIn(self.proxy.read_bytes(), (next_folder / "nginx-key.conf").read_bytes())
+        self.assertEqual(external.call_count, 3 if os.name == "nt" else 0)
+
+    def test_written_configuration_must_match_before_secret_staging(self):
+        folder = self.root / "edge"
+        profile.render(self.cfg, folder)
+        (folder / "nginx.conf").write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            profile.stage_key(self.cfg, folder)
+        self.assertFalse((folder / "nginx-key.conf").exists())
+        with self.assertRaises(ValueError):
+            profile.render(self.cfg, self.root / "cases/edge")
+        with self.assertRaises(ValueError):
+            profile.render(self.cfg, self.root / "$bad")
+
+    def test_guard_filters_raw_paths_proxy_headers_and_nonbrowser_posts(self):
+        routes = {"/cases": True, "/": False}
+        origin = self.cfg["origin"]
+        base = dict(REMOTE_ADDR="127.0.0.1", HTTP_HOST="console.invalid:8453", PATH_INFO="/",
+                    REQUEST_URI="/", REQUEST_METHOD="GET")
+        self.assertTrue(serve.accepts(base, origin, routes))
+        for fields in (dict(HTTP_USER_AGENT="client"), dict(HTTP_FORWARDED="proxy"),
+                       dict(HTTP_AUTHORIZATION="credential"), dict(HTTP_X_USERMGR_ROLE="Admin"),
+                       dict(REMOTE_ADDR="::1"), dict(HTTP_HOST="console.invalid"),
+                       dict(REQUEST_URI="/%2f"), dict(QUERY_STRING="a=1"), dict(SCRIPT_NAME="/"),
+                       dict(CONTENT_LENGTH="1")):
+            self.assertFalse(serve.accepts(dict(base, **fields), origin, routes))
+        form = dict(base, PATH_INFO="/cases", REQUEST_URI="/cases", REQUEST_METHOD="POST",
+                    HTTP_ORIGIN=origin, CONTENT_TYPE="application/x-www-form-urlencoded", CONTENT_LENGTH="8192")
+        self.assertTrue(serve.accepts(form, origin, routes))
+        for fields in (dict(PATH_INFO="/", REQUEST_URI="/"), dict(HTTP_ORIGIN="null"), dict(CONTENT_TYPE="text/plain"),
+                       dict(CONTENT_LENGTH="0"), dict(CONTENT_LENGTH="8193"), dict(CONTENT_LENGTH="001")):
+            self.assertFalse(serve.accepts(dict(form, **fields), origin, routes))
+
+    @unittest.skipUnless(os.name == "posix", "POSIX private modes")
+    def test_unsafe_mode_and_indirect_credential(self):
+        self.proxy.chmod(0o644)
+        with self.assertRaises(ValueError):
+            profile.validate(self.cfg)
+        self.proxy.chmod(0o600)
+        duplicate = self.root / "other"
+        duplicate.symlink_to(self.proxy)
+        with self.assertRaises(ValueError):
+            profile.validate(dict(self.cfg, proxy_file=str(duplicate)))
+
+    def test_inherited_project_is_refused_before_factory_activation(self):
+        with patch.dict(os.environ, RC_REPORT_PILOT="readonly"):
+            with self.assertRaisesRegex(ValueError, "ambient"):
+                serve.application(self.cfg)

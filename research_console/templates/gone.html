@@ -1,0 +1,3 @@
+{% extends 'base.html' %}
+{% block title %}Search unavailable{% endblock %}
+{% block content %}<div class="intro"><h1>Search unavailable</h1><p>Temporary results may have expired or access may have changed.</p><a href="{{ url_for('home') }}">Start another search {{ icon('arrow') }}</a></div>{% endblock %}

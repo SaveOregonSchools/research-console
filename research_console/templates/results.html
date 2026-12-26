@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import searchbox, badge, recordlink, facts with context %}
+{% block title %}Search results{% endblock %}
+{% block content %}
+<div class="intro compact"><div class="eyebrow">Search results · {{ query.year }}</div><h1>{{ query.text }}</h1>
+<p>These are candidates. A matching name alone does not verify an identity.</p></div>
+<details class="edit"><summary>{{ icon('sliders') }} Edit search · {{ query.kind|capitalize }} · {{ query.mode|replace('_',' ')|capitalize }} · {{ query.role|capitalize or "All roles" }}
+  {% if 'cfor' in selected %} · CFOR {{ query.name_mode|replace('_',' ') }} · {{ {'default':'Current complete','non_deleted':'Current incl. incomplete','all':'All versions'}.get(query.scope,'Unsupported scope') }} · {{ 'Statements without expiration' if query.current_statements else 'All statements' }}{% endif %}
+</summary>
+{{ searchbox(query, selected, anchor, back) }}</details>
+{% if previous %}<a href="{{ url_for('results', token=previous) }}">{{ icon('back') }} Previous page</a>{% endif %}
+{% if anchor %}<div class="comparison">
+<aside class="panel facts"><div class="eyebrow">Starting record</div>{{ facts(anchor) }}
+<div class="actions"><a href="{{ recordlink(anchor,back) }}">{{ icon('back') }} Return to {{ anchor.key }}</a></div></aside>
+<div>{% endif %}
+{% for source,page in groups %}
+<section class="panel group">
+  <div class="row">{{ badge(source) }}<span class="muted">Release {{ release }} · {{ page.status|capitalize }}</span></div>
+  {% if page.hits or page.status=='complete' %}
+    <p class="hint">{{ page.hits|length }} shown{% if page.total is not none %} of {{ page.total }}{% endif %} · {{ query.year }} · {{ directory[source].coverage }}</p>
+    <div class="breakdown">{% for role, hits in page.hits|groupby('record.role') %}<span>{{ role|capitalize }} × {{ hits|length }}</span>{% endfor %}</div>
+  {% endif %}
+  {% if page.message %}<p>{{ page.message }}</p>{% endif %}
+  {% if page.status=='complete' and not page.hits %}<p>0 matches in this scope.</p>{% endif %}
+  {% for hit in page.hits %}
+  {% set rec = hit.record %}
+  <article id="hit-{{ rec.key }}" class="hit">
+    <div class="row"><div class="overline">{{ rec.role|capitalize }} · {{ rec.key }}{% if rec.source=='cfor' and (not rec.active or rec.visibility=='Expired statement') %} · {{ rec.visibility }}{% endif %}</div><span class="muted">{{ rec.date_kind }} · {{ rec.date }}</span></div>
+    <div class="row"><h3>{{ rec.name }}</h3>{% if rec.amount_cents is not none %}<strong class="amount">{{ rec.amount_cents|money }}</strong>{% endif %}</div>
+    <p>{{ rec.counterparty }}{% if rec.location %} · {{ rec.location }}{% endif %}</p>
+    <p class="reason">{{ hit.reason }}</p>
+    {% for conflict in hit.conflicts %}<p class="alert">{{ conflict }}</p>{% endfor %}
+    {% if anchor and rec.location!=anchor.location and 'Unreported' not in (rec.location,anchor.location) %}<p class="alert">Address differs from the starting record.</p>{% endif %}
+    <div class="actions"><a href="{{ recordlink(rec,token) }}">Open record {{ rec.key }} {{ icon('arrow') }}</a></div>
+  </article>
+  {% endfor %}
+  {% if page.next_offset is not none %}
+  <form method="post" action="{{ url_for('more',token=token,source=source) }}">{{ csrf() }}<button>Next page {{ icon('arrow') }}</button></form>
+  {% endif %}
+</section>
+{% endfor %}
+{% if anchor %}</div></div>{% endif %}
+{% endblock %}

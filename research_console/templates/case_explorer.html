@@ -1,0 +1,247 @@
+{% from 'unified/frame.html' import new_tab %}
+{% macro badge(status) -%}
+<span class="rx-tag rx-{{ status }}">{{ 'Source clue' if status=='clue' else link_decisions[status] }}</span>
+{%- endmacro %}
+{% macro item_link(i, text='View evidence') %}
+<form action="{{ url_for('finance') }}#{{ i.anchor }}" method="post">
+  {{ fields('open') }}<input type="hidden" name="case_id" value="{{ case.id }}">
+  <button class="text-button">{{ text }}<span class="sr"> · {{ i.caption }}</span></button>
+</form>
+{% endmacro %}
+{% macro compare(a,b,text='Review this link') %}
+<form action="{{ url_for('finance') }}#case-explorer" method="post">
+  {{ fields('pair') }}
+  <input type="hidden" name="left" value="{{ a.slot }}"><input type="hidden" name="right" value="{{ b.slot }}">
+  <button>{{ text }}<span class="sr"> · {{ a.caption }} and {{ b.caption }}</span></button>
+</form>
+{% endmacro %}
+{% macro pivot(i) %}
+<form action="{{ url_for('finance') }}#case-explorer" method="post">
+  {{ fields('trace') }}
+  <input type="hidden" name="start" value="{{ i.slot }}">
+  {% for k in explorer.options %}<input type="hidden" name="{{ k }}" value="">{% endfor %}
+  <input type="hidden" name="page" value="1"><input type="hidden" name="depth" value="1">
+  <button>Start here<span class="sr"> · {{ i.caption }} with new filters</span></button>
+</form>
+{% endmacro %}
+{% macro card(i,full=false) %}
+<div class="rx-source"><span>{{ i.caption }}</span> {{ i.label }}</div>
+<h3 dir="auto">{{ i.title }}</h3>
+<p><strong>{{ i.role }}</strong>{% if i.context %} · <bdi>{{ i.context }}</bdi>{% endif %}</p>
+<p class="hint">{{ i.clock }} · {{ i.when or 'Unknown' }}</p>
+<p>{{ i.status }}{% if i.decision %} · Identity {{ i.decision }}{% endif %}</p>
+{% set money = explorer.money.get(i.slot) %}
+{% if money %}
+<p class="rx-amount"><strong>{{ money.amount }}</strong> · {{ money.basis }}</p>
+{% if money.note %}<p class="hint">{{ money.note }}</p>{% endif %}
+{% endif %}
+{% if full %}
+{% if i.value and not money %}<p><strong>{{ i.value }}</strong></p>{% endif %}
+<p>{{ i.version }}</p><p class="hint">{{ i.locator }}</p>
+{% if i.detail %}<p class="hint">{{ i.detail }}</p>{% endif %}
+{% endif %}
+{{ item_link(i) }}
+{% endmacro %}
+{% macro choose(name, label, selected) %}
+<label>{{ label }}<select name="{{ name }}" required>
+  {% for key,i in explorer.items.items() %}<option value="{{ key }}"{% if key == selected %} selected{% endif %}>{{ i.option }}{% if i.decision == 'excluded' %} · Excluded{% endif %}</option>{% endfor %}
+</select></label>
+{% endmacro %}
+{% macro revision(row) %}
+<div class="rx-revision">
+  <strong>{{ kinds[row.kind] }}</strong> {{ badge(row.decision) }}
+  <p dir="auto" class="rx-reason">{{ row.note }}</p>
+  <small>Revision {{ row.version }} · {{ timestamp(row.reviewed_at) }}</small>
+</div>
+{% endmacro %}
+{% macro history(row) %}
+{% if row.history %}
+<details><summary>Earlier reviews ({{ row.history|length }})</summary>
+  {% for entry in row.history|reverse %}{{ revision(entry) }}{% endfor %}
+</details>
+{% endif %}
+{% endmacro %}
+{% macro pagination() %}
+{% if trail.pages > 1 %}
+<form method="post" action="{{ url_for('finance') }}#rx-map" class="rx-tools">
+  {{ fields('trace') }}<input type="hidden" name="start" value="{{ trail.anchor.slot }}">
+  <input type="hidden" name="depth" value="{{ trail.depth }}">
+  {% for name,value in trail.filters.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  {% if trail.page>1 %}<button name="page" value="{{ trail.page-1 }}">Previous paths</button>{% endif %}
+  <span class="hint">{{ trail.first }}–{{ trail.last }} of {{ trail.all_paths|length }}</span>
+  {% if trail.page<trail.pages %}<button name="page" value="{{ trail.page+1 }}">Next paths</button>{% endif %}
+</form>
+{% endif %}
+{% endmacro %}
+<div class="rc-finance rx" id="case-explorer">
+  <div class="intro row">
+    <div><div class="kicker">Private case</div><h1 dir="auto">{{ case.title }}</h1></div>
+    <form method="post" action="{{ url_for('finance') }}">
+      {{ fields('open') }}<input type="hidden" name="case_id" value="{{ case.id }}">
+      <button>{{ icon('back') }} Back to case</button>
+    </form>
+  </div>
+  <form action="{{ url_for('finance') }}#case-explorer" method="post" class="rx-nav" aria-label="Case views">
+    {{ fields(none) }}
+    {% for k,action,label in [('paths','explore','Relationships'),('log','link_log','Link evidence'),('questions','questions','Open questions'),('reports','case_reports','Case reports')] %}
+    <button name="action" value="{{ action }}"{% if mode==k or mode=='pair' and k=='log' %} aria-current="page"{% endif %}>{{ label }}</button>
+    {% endfor %}
+  </form>
+  {% if error %}<p class="notice warning" role="alert">{{ error }}</p>{% endif %}
+  {% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
+
+  {% if mode=='paths' %}
+  <section class="rx-block panel">
+    <h2>Trace saved evidence</h2>
+    <p class="hint">A path connects records. It cannot establish identity, causation or a transfer of money. Excluded pairs and excluded citations stay out of the map.</p>
+    {% if trail %}
+    <form id="rx-filters" method="post" action="{{ url_for('finance') }}#rx-map" autocomplete="off">
+      {{ fields('trace') }}<input type="hidden" name="page" value="1">
+      <label class="rx-start">Start with<select name="start">
+        {% for k,i in explorer.active.items() %}<option value="{{ k }}"{% if trail.anchor.slot == k %} selected{% endif %}>{{ i.option }}</option>{% endfor %}
+      </select></label>
+      <label>Follow<select name="depth">
+        <option value="1">One step</option><option value="2"{% if trail.depth=='2' %} selected{% endif %}>Up to two steps</option>
+      </select></label>
+      {% for key,name in [('source','Source'),('role','Role or record type'),('year','Recorded year'),('basis','Connection'),('status','Link review')] %}
+      <label>{{ name }}<select name="{{ key }}"><option value="">All</option>
+        {% for k,value in explorer.options[key].items() %}<option value="{{ k }}"{% if trail.filters[key] == k %} selected{% endif %}>{{ value }}</option>{% endfor %}
+      </select></label>
+      {% endfor %}
+      <button class="primary">Trace paths</button>
+    </form>
+    <details>
+      <summary>How the map works</summary>
+      <p>Each step after your starting record must satisfy every filter. You see one shortest qualifying path per destination. A shared first step appears once on each page that needs it. Starting from a different result clears the filters.</p>
+      <p>Amounts belong to individual filings and may describe different periods or versions. Do not add them across paths. Open the evidence to check details and cautions.</p>
+      <p>Source clues use exact filed spellings, reporting IDs within a release, repeated source locations or comparable file checksums. A saved review replaces the clue for that pair. Each review applies to one pair only.</p>
+      <p>The year filter uses the record’s displayed date. An archive observation can be much later than the event. A reporting period does not give a payment date.</p>
+    </details>
+    {% else %}<p>Every financial citation here was excluded. You can still read the case and its review history.</p>{% endif %}
+  </section>
+  {% if trail %}
+  <section class="rx-block panel" id="rx-map" tabindex="-1" aria-labelledby="rx-map-title">
+    <div class="row"><h2 id="rx-map-title">Evidence map</h2><strong>{{ trail.all_paths|length }} connected record{{ '' if trail.all_paths|length==1 else 's' }}</strong></div>
+    {{ pagination() }}
+    <div class="rx-network">
+      <div class="rx-root rx-card">{{ card(trail.anchor) }}</div>
+      <ol class="rx-branches" aria-label="Paths from {{ trail.anchor.caption }}">
+      {% for branch in trail.branches %}
+        <li class="rx-branch">
+        {% for step in branch %}
+          <div class="rx-step">
+            <div class="rx-edge">
+              <small>Step {{ 1 if loop.first else 2 }} · From {{ step.origin.caption }}</small>
+              <div><strong>{{ step.edge.label }}</strong> {{ badge(step.edge.status) }}</div>
+              <p class="rx-reason" dir="auto">{{ step.edge.reason }}</p>
+            </div>
+            <div class="rx-card">{{ card(step.target) }}
+              <div class="rx-tools">{{ pivot(step.target) }}{{ compare(step.origin, step.target) }}</div>
+            </div>
+          </div>
+        {% endfor %}
+        </li>
+      {% else %}
+        <li class="rx-none">No paths from this record under these filters. Choose another starting point or use <strong>Link evidence</strong> to review a pair.</li>
+      {% endfor %}
+      </ol>
+    </div>
+    {{ pagination() }}
+  </section>
+  {% if trail.all_paths %}
+  <details class="rx-block panel">
+    <summary>All paths in a table</summary>
+    <table class="rx-table">
+      <thead><tr><th>From</th><th>Relationship</th><th>To</th><th>Link review</th></tr></thead>
+      {% for path in trail.all_paths %}
+      <tbody>{% for step in path %}
+        <tr><td>{{ step.origin.caption }} · {{ step.origin.title }}</td><td>{{ step.edge.label }}</td>
+        <td>{{ item_link(step.target,step.target.caption) }}{{ step.target.title }}</td><td>{{ badge(step.edge.status) }}</td></tr>
+      {% endfor %}</tbody>
+      {% endfor %}
+    </table>
+  </details>
+  <details class="rx-block panel">
+    <summary>Timeline of connected records</summary>
+    <p class="hint">Includes the starting record. Each destination appears once. Dates describe the source or observation, independent of the date of a review.</p>
+    {% for title,events in trail.timeline %}{% if events %}
+      <h3>{{ title }}</h3>
+      <ol class="rx-dates">{% for i in events %}<li>
+        <strong>{{ i.when or 'Unknown' }}</strong> · {{ i.clock }} · {{ i.title }} {{ item_link(i,i.caption) }}
+      </li>{% endfor %}</ol>
+    {% endif %}{% endfor %}
+  </details>
+  {% endif %}
+  {% endif %}
+
+  {% elif mode=='questions' %}
+  {% set pending, conflicts = explorer.questions %}
+  <section class="rx-block panel">
+    <h2>Open questions</h2>
+    <p>Pick up an unfinished review or revisit a contradiction. This list uses only your latest decisions about pairs. A supported contradiction means you found a disagreement. It does not determine which record is correct.</p>
+    <p class="hint">Source clues wait on the map. Excluded pairs and records remain in the case history. Review individual identities separately in the case.</p>
+  </section>
+  {% for title,rows in [('Unresolved links',pending),('Supported contradictions',conflicts)] %}
+  <section class="rx-block panel">
+    <h2>{{ title }} · {{ rows|length }}</h2>
+    {% for a,b,row in rows %}
+    <article class="rx-entry">
+      <div class="rx-pair">{% for i in (a,b) %}<div class="rx-card">{{ card(i) }}{{ pivot(i) }}</div>{% endfor %}</div>
+      {{ revision(row) }}{{ compare(a,b,'Revisit this pair') }}
+    </article>
+    {% else %}<p class="hint">No pairs in this group.</p>{% endfor %}
+  </section>
+  {% endfor %}
+  {% elif mode=='log' %}
+  <section class="rx-block panel">
+    <h2>Review two records</h2>
+    <p>Choose what the records have in common or where they disagree. A review belongs only to this case.</p>
+    {% if explorer.items|length > 1 %}
+    <form method="post" action="{{ url_for('finance') }}#case-explorer" class="rx-choose" autocomplete="off">
+      {{ fields('pair') }}
+      {% set slots = explorer.items|list %}
+      {{ choose('left','First record',slots[0]) }}{{ choose('right','Second record',slots[1]) }}
+      <button class="primary">Compare records</button>
+    </form>
+    {% else %}<p>Save a second record in this case to compare them.</p>{% endif %}
+  </section>
+  <section class="rx-block panel">
+    <h2>Relationship reviews · {{ explorer.ledger|length }}</h2>
+    <p class="hint">Includes excluded pairs and earlier decisions. Changing a link leaves both source records intact.</p>
+    {% for a,b,row,hidden in explorer.ledger|reverse %}
+    <article class="rx-entry">
+      <div class="rx-pair">{% for i in (a,b) %}<div>{{ item_link(i,i.caption) }} <strong>{{ i.title }}</strong></div>{% endfor %}</div>
+      {% if hidden %}<p class="hint">Off the map because the link or a citation was excluded.</p>{% endif %}
+      {{ revision(row) }}{{ history(row) }}{{ compare(a,b,'Revise review') }}
+    </article>
+    {% else %}<p>No relationships reviewed yet.</p>{% endfor %}
+  </section>
+
+  {% elif mode=='pair' %}
+  {% set a,b,prior=pair %}
+  <section class="rx-block panel">
+    <h2>Compare records</h2>
+    <div class="rx-pair">{% for i in (a,b) %}<div class="rx-card">{{ card(i,true) }}</div>{% endfor %}</div>
+    {% if prior %}<h3>Current review</h3>{{ revision(prior) }}{{ history(prior) }}{% endif %}
+    {% if a.decision == 'excluded' or b.decision == 'excluded' %}<p class="notice warning">An excluded citation keeps this pair off the map.</p>{% endif %}
+    <form method="post" action="{{ url_for('finance') }}#case-explorer" class="rx-review" autocomplete="off">
+      {{ fields('relate') }}
+      {% set values = draft or prior %}
+      <div class="rx-pair">
+        <label>Relationship<select name="kind" required>
+          {% for k,v in kinds.items() %}<option value="{{ k }}"{% if values and values.kind==k %} selected{% endif %}>{{ v }}</option>{% endfor %}
+        </select></label>
+        <label>Review decision<select name="decision" required>
+          {% for k,v in link_decisions.items() %}<option value="{{ k }}"{% if values and values.decision==k %} selected{% endif %}>{{ v }}</option>{% endfor %}
+        </select></label>
+      </div>
+      <label>Reason for this decision<textarea required rows="4" name="note" maxlength="600" spellcheck="false" placeholder="Which facts support or conflict with the link? What still needs checking?">{{ draft.note|default('') }}</textarea></label>
+      <p class="hint">A supported link records your assessment. It never merges identities. Up to 80 pairs per case and 20 revisions per pair. Unsaved edits are lost when you leave.</p>
+      <button class="primary">{{ icon('save') }} Save relationship</button>
+    </form>
+  </section>
+
+  {% elif mode=='reports' %}
+  {% include 'case_reports.html' %}
+  {% endif %}
+</div>

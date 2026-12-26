@@ -1,0 +1,78 @@
+{% macro facts(counts, labels) -%}
+  <dl class="mh-facts">
+    {% for key, label in labels %}
+      <div><dt>{{ label }}</dt><dd>{{ '{:,}'.format(counts[key]) if counts[key] is not none else 'Unverified' }}</dd></div>
+    {% endfor %}
+  </dl>
+{%- endmacro %}
+{% macro day(value) -%}
+  {% if value %}<time datetime="{{ value }}">{{ value }}</time>{% else %}Unverified{% endif %}
+{%- endmacro %}
+{% macro review(data) -%}
+  {% set reasons = {
+    'filings':'filing totals', 'tax_years':'missing or unverified tax years', 'forms':'form types', 'cache':'statistics date',
+    'coverage':'union coverage', 'reference':'build and reference dates', 'import':'latest import totals',
+    'import_years':'import years', 'warnings':'skipped rows, conflicts or unmatched rows'
+  } %}
+  {% if data.status == 'review' %}
+  <p role="status" class="mh-warning"><strong>Review coverage</strong> ·
+    {% for issue in data.issues %}{{ reasons[issue] }}{% if not loop.last %}, {% endif %}{% endfor %}.
+    Confirm these details before relying on a result.</p>
+  {% endif %}
+{%- endmacro %}
+<section class="mh-panel rc-section mh-sheet" data-filing-status aria-labelledby="mh-filing-status">
+  <h2 id="mh-filing-status">Filing data</h2>
+  {% if filing_health is none %}
+  <p role="status" class="mh-warning">Filing data check is unavailable. Confirm the two releases before relying on an empty search.</p>
+  {% else %}
+  {% set info = filing_health %}
+  {% set tax = info.tax %}
+  {% set labor = info.labor %}
+  <p class="rc-quiet">Checked {{ info.checked }}. This summary reads saved statistics. It cannot confirm that every filing is present or that the sources are up to date.</p>
+  <h3>Nonprofit filings</h3>
+  <p>Release {{ info.tax_release }}</p>
+  {% if tax.status == 'unavailable' %}
+  <p role="status" class="mh-warning">Nonprofit filing summary is unavailable.</p>
+  {% else %}
+    {{ review(tax) }}
+    {{ facts(tax.counts, [('filings','Filings, all forms and versions'), ('filer_eins','Distinct filer EINs'), ('form_990','Form 990 filings')]) }}
+    {% if tax.counts.tax_years %}
+    <p>Across all forms, {{ tax.counts.tax_years }} tax {{ 'year' if tax.counts.tax_years == 1 else 'years' }} represented
+      ({{ tax.counts.first_tax_year }}{% if tax.counts.tax_years > 1 %} to {{ tax.counts.last_tax_year }}{% endif %}). Coverage can vary by form.</p>
+    {% else %}<p>Tax year coverage is unverified.</p>{% endif %}
+    <details class="rc-section"><summary>Form counts and dates</summary>
+      {{ facts(tax.counts, [('other_forms','Other forms'), ('missing_form','Unknown form type'), ('missing_tax_year','Missing tax year')]) }}
+      <p>Statistics refreshed {{ day(tax.dates.cache_refreshed) }} (source local date). This date describes the summary. It cannot establish when a return was received.</p>
+    </details>
+  {% endif %}
+  <h3>Union reports</h3>
+  <p>Release {{ info.labor_release }}</p>
+  {% if labor.status == 'unavailable' %}
+  <p role="status" class="mh-warning">Union report summary is unavailable.</p>
+  {% else %}
+    {{ review(labor) }}
+    {{ facts(labor.counts, [('organizations','Labor organizations'), ('reports','Reports including amendments'), ('source_years','Source years loaded')]) }}
+    <p>Built {{ day(labor.dates.built) }} (UTC). Compliance reference date {{ day(labor.dates.compliance_as_of) }}.</p>
+    <p class="rc-quiet">A source year can differ from a report’s period end. The compliance reference date can be set manually.</p>
+    <details class="rc-section"><summary>Latest union import</summary>
+      {% if labor.build %}
+        <p>{{ 'Refresh' if labor.mode == 'REFRESH' else 'Rebuild' }} {{ 'completed with warnings' if labor.build == 'COMPLETED_WITH_WARNINGS' else 'completed' }}.
+          Started {{ day(labor.dates.started) }}, finished {{ day(labor.dates.completed) }} (UTC).</p>
+        {% if labor.counts.import_years %}
+        <p>Included {{ labor.counts.import_years }} source {{ 'year' if labor.counts.import_years == 1 else 'years' }}
+          ({{ labor.counts.first_import_year }}{% if labor.counts.import_years > 1 %} to {{ labor.counts.last_import_year }}{% endif %}).</p>
+        {% else %}<p>Source years for this import are unverified.</p>{% endif %}
+        {{ facts(labor.counts, [('attempted','Rows attempted'), ('loaded','Rows loaded'), ('repaired','Repaired within loaded rows'),
+            ('quarantined','Set aside'), ('duplicates','Duplicates'), ('conflicts','Conflicting duplicates'), ('orphans','Unmatched rows')]) }}
+        <p class="rc-quiet">A refresh can cover selected years. Loaded rows are counted before removing duplicates. One report can use many rows.</p>
+      {% else %}<p>The latest import could not be verified.</p>{% endif %}
+    </details>
+  {% endif %}
+  <details class="rc-section"><summary>Earlier selections</summary>
+    <p class="rc-quiet">Up to five earlier pairs selected for reports, most recent first. The labels identify releases. They do not establish filing dates.</p>
+    {% if info.previous %}<ol>{% for pair in info.previous %}
+      <li>{{ pair.tax_release }} · {{ pair.labor_release }}</li>
+    {% endfor %}</ol>{% else %}<p>No earlier pair appears in this history.</p>{% endif %}
+  </details>
+  {% endif %}
+</section>

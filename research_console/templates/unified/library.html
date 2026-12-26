@@ -1,0 +1,105 @@
+{% from "unified/frame.html" import frame %}
+{% from "unified/icons.html" import icon %}
+{% from "unified/pages.html" import campaign_roles %}
+{% macro fields(action) -%}
+  <input type="hidden" name="state" value="{{ state }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="action" value="{{ action }}">
+{%- endmacro %}
+{% macro filters(kind) %}
+<div class="rc-library-tools" data-library-tools hidden>
+  <label class="rc-filter">{{ icon('search',18) }}
+    <input type="search" data-library-filter maxlength="120" autocomplete="off" spellcheck="false"
+      aria-label="{{ 'Find a case by name' if kind=='cases' else 'Find a saved search' }}"
+      placeholder="{{ 'Find a case by name' if kind=='cases' else 'Filter by name, term, source or role' }}">
+  </label>
+  {% if kind=='cases' %}
+  <select aria-label="Filter cases by citation decision" data-library-decision>
+    <option value="">All cases</option><option value="unresolved">Unresolved citations</option>
+    <option value="supported">Supported matches</option><option value="excluded">Excluded matches</option>
+    <option value="empty">No saved evidence</option>
+  </select>
+  {% endif %}
+  <span role="status" data-library-status></span>
+  <button type="button" class="rc-btn rc-ghost" data-library-clear hidden>Clear filters</button>
+</div>
+{% endmacro %}
+{% set title = 'My cases' if section=='cases' else 'Saved searches' %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ title }} · Research Console</title>
+  <link rel="stylesheet" href="{{ ui.base }}/static/workspace.css">
+  <script defer src="{{ ui.base }}/static/workspace.js"></script>
+</head>
+<body class="rc-body">
+{% call frame(ui,section,title) %}
+  <div class="rc-heading">
+    <h1>{{ title }}</h1>
+    <a class="rc-btn" href="{{ ui.link('finance') }}">{{ icon('search',17) }}Financial search</a>
+  </div>
+  {% if section=='cases' %}
+  <details class="rc-addcase"{% if not cases %} open{% endif %}>
+    <summary>{{ icon('plus',18) }}New case</summary>
+    <form method="post" action="{{ ui.link('finance') }}" autocomplete="off">
+      {{ fields('create') }}
+      <label>Case name<input id="new-case" name="title" required maxlength="100" placeholder="Enter a case name" spellcheck="false"></label>
+      <button type="submit" class="rc-btn">Create case</button>
+    </form>
+  </details>
+  <p class="rc-explain">{{ icon('lock',16) }}Only you can access these cases in your financial workspace.</p>
+  {% if evidence_enabled %}<p class="rc-explain">Create or open a case and choose Add evidence from another source. Cases with references appear only while you have access to all cited sources.</p>{% endif %}
+  {% if cases %}{{ filters('cases') }}{% endif %}
+  <div class="rc-shelf">
+    {% for c in cases %}
+      <form method="post" action="{{ ui.link('finance') }}" class="rc-case-row"
+            data-library-item="{% if not c.count and not c.reference_count %}empty{% endif %}{% if c.unresolved %} unresolved{% endif %}{% if c.supported %} supported{% endif %}{% if c.excluded %} excluded{% endif %}">
+        {{ fields('open') }}
+        <input type="hidden" name="case_id" value="{{ c.id }}">
+        <button class="rc-item" type="submit">
+          <span>{{ icon('cases',19) }}</span>
+          <span><strong data-library-text>{{ c.title }}</strong><small>{% if c.count %}{{ c.count }} financial citation{{ '' if c.count == 1 else 's' }}{% endif %}{% if c.reference_count %}{{ ' · ' if c.count else '' }}{{ c.reference_count }} source reference{{ '' if c.reference_count == 1 else 's' }}{% elif not c.count %}No saved evidence{% endif %}{% if c.updated_at %} · Last activity {{ c.updated_at[:10] }}{% endif %}</small>
+            {% if c.count %}<span class="rc-tallies">
+              {% if c.unresolved %}<span class="rc-undecided">{{ c.unresolved }} unresolved</span>{% endif %}
+              {% if c.supported %}<span class="rc-supported">{{ c.supported }} supported</span>{% endif %}
+              {% if c.excluded %}<span>{{ c.excluded }} excluded</span>{% endif %}
+            </span>{% endif %}
+          </span>{{ icon('next',15) }}
+        </button>
+      </form>
+    {% else %}
+      <p class="rc-placeholder">Start a case here or save your first citation from a financial record.</p>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="rc-explain">{{ icon('lock',16) }}These private searches rerun your criteria against current records. Save citations in a case to preserve results.</p>
+  {% if searches %}{{ filters('saved') }}{% endif %}
+  <div class="rc-shelf">
+    {% for item in searches %}
+      <div class="rc-library-row" data-library-item="">
+        <form method="post" action="{{ ui.link('finance') }}">
+          {{ fields('run_search') }}
+          <input type="hidden" name="search_id" value="{{ item.id }}">
+          <button class="rc-item" type="submit"><span>{{ icon('saved',19) }}</span>
+            <span data-library-text><strong>{{ item.label }}</strong>
+            <small>{{ item.term }} · {{ {'both':'990 + campaigns' if ui.labor else 'Both sources','irs':'IRS filings','cfor':'Campaign finance','union':'Union file number','payee':'Union payee'}[item.source] }}{% if item.source in ('both', 'cfor') %} · {{ campaign_roles[item.role] }}{% endif %} · Saved {{ item.saved_at[:10] }}</small></span>
+            Run {{ icon('right',16) }}
+          </button>
+        </form>
+        <details><summary>Remove</summary>
+          <form method="post" action="{{ ui.link('finance') }}">
+            {{ fields('remove_search') }}
+            <input type="hidden" name="search_id" value="{{ item.id }}">
+            <label><input type="checkbox" name="confirm" value="remove" required> Remove “{{ item.label }}” from my saved searches</label>
+            <button class="rc-btn rc-ghost" type="submit">Confirm removal</button>
+          </form>
+        </details>
+      </div>
+    {% else %}
+      <p class="rc-placeholder">Run a financial search and choose Save search to keep its criteria here.</p>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endcall %}
+</body>
+</html>

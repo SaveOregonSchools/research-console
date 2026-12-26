@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import badge with context %}
+{% block title %}Sources{% endblock %}
+{% block content %}
+<div class="intro"><div class="eyebrow">Source directory</div><h1>Available sources</h1>
+<p>Each example uses a fixed 2024 dataset. No external services are queried.</p></div>
+<div class="cards">
+{% for key, source in directory.items() %}
+  <article class="panel example">
+    <div class="row">{{ badge(key) }}<span class="muted">Release {{ release }} · Interface {{ source.version }}</span></div>
+    <h3>{{ 'Nonprofit filings' if key=='irs' else 'Oregon campaign finance' }}</h3>
+    <p>{{ source.coverage }}</p>
+    <dl><dt>Roles</dt><dd>{{ source.roles|sort|join(', ')|capitalize }}</dd>
+      <dt>Dates</dt><dd>{{ 'Filing tax year. The compensation interval may be unknown.' if key=='irs' else 'Transaction date or statement effective date. Statements do not establish tenure.' }}</dd>
+      <dt>Scope</dt><dd>{{ 'Reported roles in fictional filings. Absence cannot rule out a payment.' if key=='irs' else 'Current transactions and role statements. Earlier amounts are history only.' }}</dd>
+    </dl>
+    <a href="{{ url_for('home') }}">Research a name {{ icon('arrow') }}</a>
+  </article>
+{% else %}<p>No sources enabled.</p>{% endfor %}
+</div>
+{% endblock %}

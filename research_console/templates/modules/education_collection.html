@@ -1,0 +1,32 @@
+{% set scope = collection_selection %}
+{% set district = scope.tool == 'districts' %}
+<section class="mh-panel rc-section mh-sheet" data-education-collection aria-labelledby="education-scope">
+  <h2 id="education-scope"><bdi>{{ scope.agency_name }}</bdi>{% if district %} · {{ scope.state }}{% endif %}</h2>
+  <dl class="mh-facts">
+    <div><dt>Local district ID</dt><dd>{{ scope.district_id }}</dd></div>
+    {% if district %}
+    <div><dt>NCES district ID</dt><dd>{{ scope.agency_id_nces }}</dd></div>
+    {% else %}
+    <div><dt>Board source ID</dt><dd>{{ scope.board_source_id }}</dd></div>
+    <div><dt>Platform</dt><dd>{{ scope.platform|replace('_', ' ') }}</dd></div>
+    <div><dt>At publication</dt><dd>Active and working</dd></div>
+    {% endif %}
+  </dl>
+  <h3 class="rc-section">Check existing work</h3>
+  <p>Check runs and schedules before making changes. Other administrators may have jobs you cannot see. An empty list cannot rule out overlapping work.</p>
+  <div class="mh-line">
+    <a class="rc-inline" href="{{ collection_links.runs }}" target="_blank" rel="noopener noreferrer">Collection runs ↗</a>
+    <a class="rc-inline" href="{{ collection_links.schedules }}" target="_blank" rel="noopener noreferrer">Schedules ↗</a>
+  </div>
+  {% if district %}
+  <h3 class="rc-section">Review one district’s board source</h3>
+  <p>EdScanner opens the source history for this local district ID. Check the district and any suggested address. Confirm that the public page belongs to this district before saving. Changes affect the shared archive.</p>
+  {% else %}
+  <h3 class="rc-section">Review monitoring for one board source</h3>
+  <p>Check the district, source and timing. EdScanner accepts only active, working sources without a schedule. If the form returns 404, check <strong>Schedules</strong> for an existing or disabled entry and verify the source is still active.</p>
+  <p>Saving a schedule can start recurring downloads. Review storage and frequency before saving.</p>
+  {% endif %}
+  <p class="mh-warning">Discovery, sync and labor scans use broader filters. A limit of one district can select a different district.</p>
+  <p class="rc-quiet">Links open in new tabs. EdScanner checks your Admin access. The form address includes the public {{ 'district' if district else 'board source' }} ID, which can appear in browser history and server logs. Opening the form starts no job.</p>
+  <a class="rc-btn" href="{{ collection_links.collect }}" target="_blank" rel="noopener noreferrer">{{ 'Review board source form' if district else 'Review schedule form' }} ↗</a>
+</section>

@@ -1,0 +1,54 @@
+{% set r = focus.item %}
+<div class="rc-finance">
+<div class="read-one">
+  <div class="row one-return">
+    <form method="post" action="{{ url_for('finance') }}{% if return_names %}#case-names{% else %}#citation-{{ focus.number }}{% endif %}">
+      {{ fields('finish_focus') }}
+      <button class="text-button">{{ icon('back') }} {{ 'Return to name review' if return_names else 'Return to case' }}</button>
+    </form>
+    <span class="label">{{ icon('lock') }} Private case</span>
+  </div>
+  <h1><bdi>{{ case.title }}</bdi></h1>
+  {% if error %}<p class="notice warning" role="alert">{{ error }}</p>{% endif %}
+  {% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
+  <div class="one-nav">
+    <div class="one-progress">
+      <strong>Citation {{ focus.number }} of {{ focus.total }}</strong>
+      <span class="hint">{{ focus.count }} unresolved · Financial citations{% if case.references %} · {{ case.reference_count }} source reference{{ '' if case.reference_count == 1 else 's' }} in the case{% endif %}</span>
+    </div>
+    {% if focus.total > 1 %}
+    <form method="post" action="{{ url_for('finance') }}" class="actions" aria-label="Review another citation">
+      {{ fields('focus') }}
+      {% if focus.previous %}<button name="ref" value="{{ focus.previous }}">{{ icon('back') }} Previous</button>{% endif %}
+      {% if focus.following %}<button name="ref" value="{{ focus.following }}">Next {{ icon('next') }}</button>{% endif %}
+      {% if focus.pending %}<button name="ref" class="unresolved-next" value="{{ focus.pending }}">Next unresolved {{ icon('next') }}</button>{% endif %}
+    </form>
+    {% endif %}
+  </div>
+  <div class="one-columns">
+    <section class="panel evidence" aria-label="Saved evidence">
+      <article class="hit">
+        <h2>Saved evidence</h2>
+        {{ citation(r, true) }}
+        <p class="hint">This is the saved version. Check the source for later changes.</p>
+      </article>
+    </section>
+    <section class="panel one-review" aria-labelledby="one-title">
+      <div class="row">
+        <h2 id="one-title">Review match</h2><span class="decision {{ r.decision }}">{{ r.decision|capitalize }}</span>
+      </div>
+      {% if r.reviewed_at %}
+        <p class="hint">Reviewed {{ timestamp(r.reviewed_at) }}</p>
+        <p class="note" dir="auto">{{ r.note }}</p>
+      {% endif %}
+      {% if r.version <= max_reviews %}
+        {{ review_form(r, focus.number, true) }}
+        <p class="hint" role="status" data-review-status>Save before changing citations. Earlier reviews stay in the case.</p>
+      {% else %}
+        <p class="hint">This citation has reached its limit of {{ max_reviews }} reviews. You can still read every decision.</p>
+      {% endif %}
+      {{ history(r, focus.number) }}
+    </section>
+  </div>
+</div>
+</div>

@@ -1,0 +1,54 @@
+{% set exact = legislative_measure_coverage is defined %}
+{% set coverage = legislative_measure_coverage if exact else legislative_coverage %}
+{% if coverage %}
+{% set scope = coverage.session ~ ' ' ~ coverage.measure if exact else coverage.session %}
+<details class="mh-brief" {% if exact %}data-legislative-measure-coverage{% else %}data-legislative-coverage{% endif %}>
+  <summary>Document coverage · {{ scope }} · {% if coverage.eligible %}{{ coverage.downloaded }} of {{ coverage.eligible }} with a validated download{% elif coverage.total %}No applicable downloads{% else %}No linked documents recorded{% endif %}</summary>
+  {% if exact %}
+  <p>The published archive links {{ coverage.total }} document{{ '' if coverage.total == 1 else 's' }} to this measure. The inventory may be incomplete. <strong>Last sync</strong> shows when LegiView updated the measure record. New downloads may appear after the next refresh.</p>
+  {% else %}
+  <p><strong>{{ coverage.inventory }}.</strong> Counts cover {{ coverage.total }} document{{ '' if coverage.total == 1 else 's' }} linked to measures in this session. An incomplete inventory can leave documents out.</p>
+  {% endif %}
+  {% if coverage.eligible %}
+  <div class="mh-coverage-table" tabindex="0" role="region" aria-label="Document counts for {{ scope }}">
+    <table>
+      <caption>Current download records for {{ scope }}</caption>
+      <thead><tr><th scope="col">Recorded status</th><th scope="col">Documents</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Validated download</th><td>{{ coverage.downloaded }}</td></tr>
+        {% if exact %}
+        <tr><th scope="row">Failed · retry possible</th><td>{{ coverage.retryable }}</td></tr>
+        <tr><th scope="row">Failed · marked final</th><td>{{ coverage.terminal }}</td></tr>
+        {% else %}
+        <tr><th scope="row">Failed download</th><td>{{ coverage.failed }}</td></tr>
+        {% endif %}
+        <tr><th scope="row">Missing local copy</th><td>{{ coverage.missing }}</td></tr>
+        <tr><th scope="row">Other unresolved</th><td>{{ coverage.unresolved }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>The download total counts each document once and excludes {{ coverage.excluded }} marked “not applicable”. A validated download has a current version recorded as valid and nonempty. No file was opened. Unresolved records include pending work, remote changes and uncertain versions.</p>
+  {% elif coverage.total %}
+  <p>The archive marks downloads as “not applicable” for every linked document.</p>
+  {% else %}
+  <p>Check the original archive before drawing conclusions about what was submitted.</p>
+  {% endif %}
+  {% if coverage.total %}<p>Marked missing at the source · {{ coverage.missing_from_source }} of {{ coverage.total }}. This can overlap any download status.</p>{% endif %}
+  {% if exact %}
+  {% if coverage.total and paths is defined and paths and 'Testimony and documents' in paths[0]|map(attribute=1) %}
+  <p>Choose <strong>Testimony and documents</strong> below to inspect individual records. Select <strong>Document versions</strong> on a record to check for earlier copies.</p>
+  {% endif %}
+  {% if collection_tickets is defined and 0 in collection_tickets %}
+  <p>Open <strong>Review collection</strong> and check <strong>Related runs</strong> for active or paused work. Match both the session and measure before canceling or retrying a run in LegiView.{% if coverage.failed %} Check <strong>Unresolved errors</strong> for failure details.{% endif %}</p>
+  {% endif %}
+  {% else %}
+  <dl class="mh-brief-main">
+    <div><dt>Recorded source anomalies</dt><dd>{{ coverage.source_anomalies if coverage.source_anomalies is not none else 'Unknown' }}</dd></div>
+    <div><dt>Flagged as affecting completeness</dt><dd>{{ coverage.material_anomalies if coverage.material_anomalies is not none else 'Unknown' }}</dd></div>
+  </dl>
+  <p class="rc-quiet">This summary cannot check download links or collection errors. Completion dates describe archive work. A meeting date does not establish when testimony was submitted.</p>
+  {% endif %}
+</details>
+{% elif exact %}
+<p class="rc-quiet">Document counts are unavailable for this measure.</p>
+{% endif %}

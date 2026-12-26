@@ -1,0 +1,14 @@
+{% if batch.rows|length > 1 %}
+<details class="mh-brief" data-capture-compare hidden>
+  <summary>Compare retained captures</summary>
+  <p class="rc-quiet">Choose two displayed rows. This comparison stays on this page and uses only the metadata already shown.</p>
+  <div class="mh-line">
+    <label>First capture<select autocomplete="off" data-capture-first></select></label>
+    <label>Second capture<select autocomplete="off" data-capture-second></select></label>
+  </div>
+  <p role="status" data-capture-summary></p>
+  <dl data-capture-fields hidden></dl>
+  <p class="rc-quiet">An account ID identifies an account. A handle or display name can change or be shared. Verify who controlled the account at the relevant time.</p>
+  <p class="rc-quiet">A recorded checksum covers the retained record and may include other fields. A difference alone cannot establish an edit. Earlier versions may have been replaced.</p>
+</details>
+{% endif %}

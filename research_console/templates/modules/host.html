@@ -1,0 +1,1121 @@
+{% from "unified/frame.html" import frame,new_tab %}
+{% from "unified/pages.html" import dashboard,directory,tool_filter,tool_list,module_icon %}
+{% from "unified/icons.html" import icon %}
+{# The installed host has its own routes and no implicit specialist destinations.
+   Build shortcuts only from the reports available to this request. #}
+{% if ui.module_cases and section in ('dashboard','guide') %}
+  {% set questions = {
+    'irs990': [
+      ('ngo_contractors_out', 'Who did a nonprofit pay?',
+       'Enter the nonprofit’s nine-digit tax ID (EIN). To search by name, use at least the first three characters and a tax year.',
+       'Check the service and filing period. Form 990 lists selected contractors. Each amount can cover several payments.'),
+      ('olms_vendors_paid', 'Which vendors did a union pay?',
+       'Enter a union file number. Narrow the results by year or payee if needed.',
+       'Compare annual totals by reporting period. Adding itemized payments again can double-count spending.')
+    ],
+    'cfor': [
+      ('contributor_payee_search', 'Who gave or received campaign money?',
+       'Enter the start of a name. Choose Contributor for donations to a campaign or Payee for campaign spending.',
+       'Check the committee and transaction date. Matching can omit middle initials and suffixes.')
+    ],
+    'legiview': [
+      ('bills', 'What happened to a bill?',
+       'Enter a session code and measure, such as 2025R and HB 1234. Different sessions can reuse the same number.',
+       'Check the title and status. Compare the event date with the archive date before citing a document.')
+    ],
+    'edscanner': [
+      ('districts', 'Which school district should I check?',
+       'Enter a two-letter state code and part of the district name.',
+       'Confirm the district ID. A directory listing alone cannot establish which meetings or agreements are available.')
+    ],
+    'osint': [
+      ('captures', 'Which posts have I already captured?',
+       'Choose a platform or enter an account name. This searches your 100 newest match records without contacting providers.',
+       'Check the time of capture separately from the original post. A later capture can replace an item.')
+    ]
+  } %}
+  {% set starts = namespace(items=[]) %}
+  {% if ui.combined %}
+    {% set starts.items = [dict(report=false, symbol='search', source='Form 990 and Oregon campaigns',
+      question='Does a contractor appear in campaign records?',
+      action='Enter the start of a name to check Form 990 contractors and officers alongside Oregon campaign contributions, payments and committee roles.',
+      check='Compare the names, roles and dates. A shared name is only a lead. Review each record separately before saving it.',
+      url=ui.link('combined'), label='Search across sources')] %}
+  {% endif %}
+  {% for m in ui.modules %}
+    {% for key, question, action, check in questions.get(m.app_id, ()) %}
+      {% set tool = m.tools|selectattr('key','equalto',key)|first %}
+      {% if tool %}
+        {% set starts.items = starts.items + [dict(report=true, symbol=m.icon, source=m.title, question=question, action=action,
+          check=check, url=ui.tool(m, tool), label=tool.title)] %}
+      {% endif %}
+    {% endfor %}
+  {% endfor %}
+{% endif %}
+{% macro hidden(action, code) -%}
+<input type="hidden" name="action" value="{{ action }}">
+<input type="hidden" name="ticket" value="{{ code }}">
+{%- endmacro %}
+{% macro name_case(code, action, label) -%}
+<form method="post" class="mh-line" autocomplete="off">
+  {{ hidden(action, code) }}
+  <label>New case title<input name="title" maxlength="100" required></label>
+  <button class="rc-btn">{{ label }} {{ icon('right',16) }}</button>
+</form>
+{%- endmacro %}
+{% macro evidence(entry) -%}
+<div class="mh-evidence">
+  <h3 dir="auto">{{ entry.title }}</h3>
+  <p>{{ entry.detail }}</p>
+  <p class="mh-key">{{ entry.locator }}</p>
+  <p>{{ entry.version }}</p>
+  <p class="rc-quiet">{{ 'Captured' if entry.source == 'osint' else 'Report viewed' }} · {{ entry.observed }}</p>
+  {% if entry.digest %}
+    {% set key = entry.locator.split(' · ', 1)[0] %}
+    {% set checksum = 'Summary' if entry.source in ('irs990','cfor') else
+        'Retained record' if entry.source == 'osint' else
+        'Meeting record' if entry.source == 'edscanner' and key in ('board_meetings','meeting_versions')
+        else 'Recorded' %}
+    <details><summary>{{ checksum }} SHA-256</summary><code>{{ entry.digest }}</code></details>
+  {% elif entry.source in ('legiview','edscanner') and entry.locator.split(' · ', 1)[0] in ('documents','board_documents','document_versions') %}
+    <p class="rc-quiet">File checksum unknown. Verify the original before relying on its contents.</p>
+  {% endif %}
+</div>
+{%- endmacro %}
+{% macro filing_brief(batch) -%}
+  {% set review = spec.key == 'fraud_risk_dashboard' %}
+  {% set view = values.get('view','') %}
+  {% set label = 'filing review' if review else 'annual profile' %}
+  <details class="mh-brief" data-brief-fields="{{ batch.columns|join(' ') }}" hidden>
+    <summary>Preview and print {{ label }} · {{ batch.rows|length }} {{ 'record' if batch.rows|length == 1 else 'records' }}</summary>
+    <div class="rc-line">
+      <button type="button" class="rc-btn" data-print-brief>Print {{ label }} / Save PDF</button>
+      <small>Uses the rows shown below. Choose Save as PDF in the print dialog.</small>
+    </div>
+    <header>
+      <strong>Research Console · IRS returns{% if release %} · Source release {{ release }}{% endif %}</strong>
+      <h2>{{ 'Filing indicators' if review else 'Annual financial profile' }}</h2>
+      <p>{% for f in spec.fields if values.get(f.name) or f.choices %}
+        <span><b>{{ 'Recipient EIN' if view == 'grantors' and f.name == 'ein' else f.label }}</b> {{ dict(f.choices).get(values.get(f.name,''), values.get(f.name,'')) }}</span>
+      {% endfor %}</p>
+      {% if batch.partial %}
+      <p class="mh-warning">Partial results · Only the first {{ batch.rows|length }} records are included. More records matched.</p>
+      {% endif %}
+      {% if review %}
+      <p>Use these disclosures as leads. They cannot establish wrongdoing. A filer reporting diversion may be the victim. Check the cited lines, corrections and later filings.</p>
+      <p>Only canonical Forms 990 and 990-EZ are reviewed. Unavailable evidence leaves the filing unverified.</p>
+      {% elif view == 'compensation' %}
+      <p>Identical officer entries are grouped. Check the source row count and first officer ID. Totals include reported components only.</p>
+      {% elif view in ('grantors', 'grantees') %}
+      <p>The filing ID belongs to the grantor. Rankings use the grantor’s tax year and nonzero payments grouped by filing, name and EIN. Check recipient identity before combining grants.</p>
+      {% else %}
+      <p>Compare period dates and return types before comparing amounts. A missing balance component on a 990-PF can count as zero in net assets.{% if not view %} Lobbying percentages count missing lobbying expense as zero.{% endif %}</p>
+      {% endif %}
+      <p class="mh-brief-note">Amounts in US dollars · A dash marks an empty field.</p>
+    </header>
+    <div data-brief-records></div>
+  </details>
+{%- endmacro %}
+{% macro results(batch, issue, follow=false, target='', shortcuts=none) -%}
+    {% set printable = section == 'irs990' and not manual and not linked_download and not target and batch.rows %}
+    <section class="rc-section" aria-label="Results">
+      {% if printable %}
+      <header class="mh-print-heading">
+        <strong>Research Console · Nonprofits &amp; unions{% if release %} · {{ release }}{% endif %}</strong>
+        <h1>{{ spec.title }}</h1>
+        <p>{{ spec.summary }}</p>
+        <p>{% for f in spec.fields if values.get(f.name) or f.choices %}
+          <span><b>{{ f.label }}</b> {{ dict(f.choices).get(values.get(f.name,''), values.get(f.name,'')) }}</span>
+        {% endfor %}</p>
+        <strong>{{ batch.rows|length }} rows shown{% if batch.partial %} · Partial results only. More records matched.{% endif %}</strong>
+        {% if spec.key == 'olms_vendors_paid' %}<p>Matched EINs are leads. Annual totals already include itemized amounts.</p>{% endif %}
+      </header>
+      {% endif %}
+      <div class="rc-line">
+        <h2>{{ batch.rows|length }} {{ 'results' if batch.rows|length != 1 else 'result' }} shown</h2>
+        {% if batch.rows %}
+      <form method="post"{% if target %} action="{{ target }}"{% endif %}>
+        {% if personal or manual %}
+          {{ hidden('download', issue('download', private_download)) }}
+          {% for field, value in values.items() %}<input type="hidden" name="{{ field }}" value="{{ value }}">{% endfor %}
+        {% else %}{{ hidden('download',issue('download', linked_download or batch)) }}{% endif %}
+        <button class="rc-btn rc-ghost">Download displayed rows (CSV)</button>
+      </form>
+        {% if printable %}<button type="button" class="rc-btn rc-ghost" data-print-report hidden>Print shown rows / Save PDF</button>{% endif %}
+        {% if complete %}<form method="post">{{ hidden('complete',complete) }}<button class="rc-btn">Download all matches (CSV)</button></form>{% endif %}
+        {% if legacy %}<form method="post">{{ hidden('legacy_csv',legacy) }}<button class="rc-btn rc-ghost">All matches · original columns (CSV v1)</button></form>{% endif %}
+        {% endif %}
+      </div>
+      {% if printable and spec.key in ('nonprofit_deep_dive','fraud_risk_dashboard') %}{{ filing_brief(batch) }}{% endif %}
+      {% if legacy %}<p class="rc-quiet">CSV v1 preserves the original column order for up to 10,000 matches. Unsafe spreadsheet cells block this download.{% if spec.key == 'olms_vendors_paid' %} Matched EINs are leads. Annual totals already include itemized amounts.{% endif %}</p>{% endif %}
+      {% if filing_zip %}
+      <form method="post" class="mh-line">
+        {{ hidden('filing_zip', filing_zip) }}
+        <button class="rc-btn">Download public XML (ZIP)</button>
+        <p>Includes all {{ batch.rows|length }} canonical filings shown. Expires in two minutes. If any file cannot be verified, use the original profile.</p>
+      </form>
+      {% endif %}
+      {% if batch.partial %}<p class="mh-warning">Only the first {{ batch.rows|length }} rows are shown. {% if complete %}The full CSV includes up to 10,000 matches. Larger results require narrower filters.{% else %}Narrow the filters for a more complete result. CSV includes only these rows.{% endif %}</p>{% endif %}
+      {% if batch.rows %}
+      {% if offers_reviews %}
+      <p class="rc-quiet">{% if selections %}Review the citation in a new tab, then choose a private case. Nothing is saved until you confirm. Selections expire after five minutes.{% endif %}
+        {% if batch.rows|length > 12 %}Only the first 12 rows can offer a case review. Narrow the filters to bring a later record into those rows.{% endif %}
+        {% if selections|length < [batch.rows|length, 12]|min %}Rows without a complete, supported citation have no save option.{% endif %}</p>
+      {% elif not ui.module_cases and ui.can_search and not manual and section in ('irs990','cfor') %}
+      <details><summary>Saving evidence from this report</summary>
+        <p>This report has no direct case save. Use the source identifiers to find the record in a supported report, then review the citation before saving.</p>
+      </details>
+      {% endif %}
+      {% set paths = [] %}
+      {% for row in batch.rows %}{% set _ = paths.append(shortcuts(batch.columns, row)|list if shortcuts else []) %}{% endfor %}
+      {% if section == 'legiview' and spec.key == 'documents' and paths|map('length')|max > 1 %}
+      <p class="rc-quiet">Choose a testimony field to review a financial search. Confirm within 60 seconds of these results. City or organization does not identify a represented party.</p>
+      {% endif %}
+      {% if vendor_tickets %}<p class="rc-quiet">View payments works once per row for two minutes. Run the report again for fresh links.</p>{% endif %}
+      {% if legislative_downloads is defined %}
+      <p class="rc-quiet">Downloads use the exact archive version shown. A verified download must match LegiView's recorded checksum. An archive copy has no stored checksum. Its registration, size and file metadata are checked. Confirm the content with the original source. Links expire in two minutes.</p>
+      {% endif %}
+      {% if education_downloads is defined %}
+      <p class="rc-quiet">Reviewed board PDFs are available when the version, size and recorded file checksum match. Each button works once for two minutes. For other files, check the original board archive.</p>
+      {% endif %}
+      {% if education_coverage is defined %}{% include 'modules/education_coverage.html' %}{% endif %}
+      {% if legislative_coverage is defined or legislative_measure_coverage is defined %}{% include 'modules/legislative_coverage.html' %}{% endif %}
+      {% set actions = not manual and (ui.module_cases or selections or paths|select|list or lead_tickets or legislative_downloads or education_downloads or collection_tickets or vendor_tickets) %}
+      <p class="rc-quiet mh-scroll-hint" hidden>More columns are available. Scroll sideways or focus the table and use the arrow keys.</p>
+      {% if education_links and education_links.discover and spec.key == 'districts' %}
+      <section class="mh-panel rc-section mh-sheet" data-district-plan data-release="{{ release or '' }}" data-partial="{{ '1' if batch.partial else '0' }}" hidden></section>
+      {% endif %}
+      {% if personal and spec.key == 'captures' %}{% include 'modules/capture_compare.html' %}{% endif %}
+      <div class="mh-table" tabindex="0" role="region" aria-label="Report rows">
+        <table>
+          <thead><tr>{% if actions %}<th scope="col">{{ 'Evidence' if ui.module_cases else 'Next steps' }}</th>{% endif %}{% for col in batch.columns %}<th scope="col">{{ col|replace('_',' ')|capitalize if '_' in col else col }}</th>{% endfor %}</tr></thead>
+          <tbody>
+          {% for row in batch.rows %}
+            {% set item = batch.evidence[loop.index0] %}
+            <tr{% if agenda_row == loop.index %} id="agenda-version-row" tabindex="-1"{% endif %}>{% if actions %}<td class="mh-actions">
+              {% if education_versions %}
+              {% set version = education_versions[loop.index0] %}
+              <small id="education-version-{{ loop.index }}">
+                {% if agenda_row == loop.index %}<strong>Agenda text match</strong><br>{% endif %}
+                {% if version.document_id %}Document {{ version.document_id }}{% else %}Meeting {{ version.meeting_id }}{% endif %}<br>Version {{ version.version_number }} (ID {{ version.version_id }})
+              </small><br>
+              {% endif %}
+              {% if ui.module_cases and item %}
+              <form method="post"{% if target %} action="{{ target }}"{% endif %}>{{ hidden('review',issue('review', item)) }}
+                <button class="mh-save" aria-label="Save to private case, row {{ loop.index }}"{% if education_versions %} aria-describedby="education-version-{{ loop.index }}"{% endif %}>{{ icon('plus',15) }}Save to private case</button>
+              </form>
+              {% if follow %}<form method="post">{{ hidden('follow',issue('follow', item)) }}
+                <button class="mh-save mh-follow">Follow name</button>
+              </form>{% endif %}
+              {% elif ui.module_cases %}<span class="rc-quiet">No citation</span>
+              {% elif selections and loop.index0 in selections %}
+              <form method="post" action="{{ ui.mount }}/review/{{ section }}" target="_blank" rel="noopener">
+                <input type="hidden" name="selection" value="{{ selections[loop.index0] }}">
+                <button class="mh-save" aria-label="Review for case, row {{ loop.index }} (opens in a new tab)">{{ icon('plus',15) }}Review for case</button>
+              </form>
+              {% endif %}
+              {% if education_downloads and loop.index0 in education_downloads %}
+              <form method="post">{{ hidden('education_file',education_downloads[loop.index0]) }}
+                <button class="mh-related" aria-describedby="education-version-{{ loop.index }}">Download verified file</button>
+              </form>
+              {% endif %}
+              {% if legislative_downloads and loop.index0 in legislative_downloads %}
+              {% set file = legislative_downloads[loop.index0] %}
+              <form method="post">{{ hidden('legislative_file',file[0]) }}
+                <button class="mh-related">{{ 'Download verified file' if file[1] else 'Download archive copy' }}</button>
+              </form>
+              {% endif %}
+              {% if collection_tickets and loop.index0 in collection_tickets %}
+              <form method="post">{{ hidden('education_collection' if section == 'edscanner' else 'legislative_collection',collection_tickets[loop.index0]) }}
+                <button class="mh-related">{{ {'districts':'Review board source', 'board_sources':'Review schedule'}.get(spec.key,'Review collection') }}</button>
+              </form>
+              {% endif %}
+              {% if vendor_tickets and loop.index0 in vendor_tickets %}
+              <form method="post">{{ hidden('vendor_items',vendor_tickets[loop.index0]) }}
+                <button class="mh-related" aria-label="View payments, row {{ loop.index }}">View payments</button>
+              </form>
+              {% endif %}
+              {% if lead_tickets %}
+              <form method="post">{{ hidden('inspect_lead',lead_tickets[loop.index0]) }}
+                <button class="mh-inspect" aria-label="Review campaign lead, row {{ loop.index }}">Review lead</button>
+              </form>
+              {% endif %}
+              {% for url, label, code in paths[loop.index0] %}
+              <form method="post" action="{{ url }}">{{ hidden('prepare', code) }}
+                <button class="mh-related">{{ label }} {{ icon('right',14) }}</button>
+              </form>
+              {% endfor %}</td>{% endif %}
+              {% for value in row %}<td dir="auto">{{ value }}</td>{% endfor %}
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="rc-quiet" role="status">
+        {% if section == 'osint' %}No eligible captures matched in the reviewed window. Check the account or platform and the time of capture.
+        {% elif manual %}No records matched these filters. Check your conditions and the available fields.
+        {% elif empty_result is defined and empty_result %}No records matched these filters. {{ empty_result[0] }}
+          {% if empty_result[1] %}<a href="{{ empty_result[1] }}">{{ empty_result[2] }}</a>{% endif %}
+        {% else %}No records matched these filters. Check the spelling and date range, or remove an optional filter and try again.{% endif %}
+      </p>
+      {% endif %}
+    </section>
+{%- endmacro %}
+{% macro specialist_work() -%}
+{% if lobbying or natural or original_documents %}
+<section class="mh-panel rc-section mh-sheet">
+  <h2>Specialist tools</h2>
+  {% if natural %}
+  <p><a class="rc-inline" href="{{ natural }}" target="_blank" rel="noopener noreferrer">Natural language queries and follow-ups ↗</a> · Review the proposed SQL and data scope before running it.</p>
+  {% endif %}
+  {% if lobbying %}
+  <p><a class="rc-inline" href="{{ lobbying }}" target="_blank" rel="noopener noreferrer">Federal lobbying registrations and activity ↗</a> · Confirm the client or registrant. Submitting the form can send names to LDA.gov.</p>
+  {% endif %}
+  {% if original_documents %}
+  <p><a class="rc-inline" href="{{ original_documents }}" target="_blank" rel="noopener noreferrer">Open the legislative document archive ↗</a> · Use the session, measure and source ID to verify a record and its original file.{% if ui.can_search and batch is defined and batch.rows %} For eligible testimony, choose Copy case reference in the archive and review it under Add evidence from another source in your case.{% endif %}</p>
+  {% endif %}
+  <p class="rc-quiet">These forms open separately. No names, IDs or SQL are sent with the links.</p>
+</section>
+{% endif %}
+{%- endmacro %}
+{% macro school_work() -%}
+<section class="mh-panel rc-section mh-sheet" data-education-links id="collection-tools" tabindex="-1">
+  <h2>Board and labor collections</h2>
+  <p>Check the source archive for recent material. The integrated reports use a separately verified publication.</p>
+  <div class="mh-line">
+    {% for key, label in [('sources','Board sources'), ('meetings','Meetings'), ('search','Search board records'), ('archive','Contract archive')] %}
+    <a class="rc-inline" href="{{ education_links[key] }}" target="_blank" rel="noopener noreferrer">{{ label }} ↗</a>
+    {% endfor %}
+  </div>
+  {% if education_links.discover %}
+  <h3>Manage collection</h3>
+  <p>Discover board sources first, then sync confirmed sites. Labor agreements use a separate discovery queue. Inspect existing runs and schedules before starting another job.</p>
+  <div class="mh-line">
+    {% for key, label in [('discover','Discover board sources'), ('sync','Sync meetings'), ('runs','Collection runs'), ('schedules','Schedules'), ('discovery','Discover agreements')] %}
+    <a class="rc-inline"{% if key in ('discover','sync','discovery') %} data-plan-form="{{ key }}"{% endif %} href="{{ education_links[key] }}" target="_blank" rel="noopener noreferrer">{{ label }} ↗</a>
+    {% endfor %}
+  </div>
+  <p class="rc-quiet">Opening these pages does not start a collection. Review the district limit, outside requests, storage, schedule and provider costs before submitting in EdScanner.</p>
+  {% endif %}
+</section>
+{%- endmacro %}
+{% macro collections() -%}
+  <section class="mh-panel rc-section mh-sheet" data-collections id="collection-tools" tabindex="-1">
+    <h2>{{ 'Follow this capture' if method_link else 'Collection and archives' }}</h2>
+    {% if method_link %}
+    <p>Open a blank form for the recorded method. Check the account, platform ID and dates before starting a new collection. The link carries no search terms or capture details.</p>
+    {% else %}
+    <p>Choose a collection method to open its blank form. Review the target, scope and provider costs before submitting.</p>
+    <details>
+      <summary>Choose a collection method</summary>
+      <div class="mh-line">
+        {% for url, name in collection_methods %}
+        <a class="rc-inline" data-plan-form="{{ name }}" href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ name }} ↗</a>
+        {% endfor %}
+      </div>
+    </details>
+    {% endif %}
+    {% include 'modules/capture_plan.html' %}
+    <div class="mh-line">
+      {% if method_link %}<a class="rc-btn" data-plan-form="{{ method_link[1] }}" href="{{ method_link[0] }}" target="_blank" rel="noopener noreferrer">{{ method_link[1] }} ↗</a>{% endif %}
+      <a class="rc-inline" href="{{ collection_links.social_media_archive }}" target="_blank" rel="noopener noreferrer">Plan an archive ↗</a>
+      <a class="rc-inline" href="{{ collection_links.jobs }}" target="_blank" rel="noopener noreferrer">My jobs and downloads ↗</a>
+      <a class="rc-inline" href="{{ collection_links.resources }}" target="_blank" rel="noopener noreferrer">Evidence checklist ↗</a>
+    </div>
+    <p class="rc-quiet">These links open the protected OSINT workspace. Opening Jobs can initialize your queue and recover interrupted jobs. Look there for available WACZ files from completed archives.</p>
+    {% if recorded_hash %}
+    <details data-checksum="capture">
+      <summary>Compare a previous capture checksum</summary>
+      <p>Compare an earlier recorded SHA-256 for the same platform item to the one shown in this result. Rerun for the latest capture. A matching value alone cannot establish identity.</p>
+      <p>Displayed capture · <code data-recorded>{{ recorded_hash }}</code></p>
+      <div class="mh-line">
+        <label>Previous SHA-256<input autocomplete="off" spellcheck="false" maxlength="64" data-expected></label>
+        <button type="button" class="rc-btn" data-compare>Compare capture</button>
+      </div>
+      <p role="status" data-outcome></p>
+    </details>
+    {% endif %}
+    <details data-checksum="archive">
+      <summary>Check a downloaded archive</summary>
+      <p>Use the expected SHA-256 for the whole WACZ file. A retained post checksum describes different material. A match only confirms agreement with the supplied checksum.</p>
+      <p class="rc-quiet">The file and checksums stay in this browser. For files over 64 MiB, calculate the SHA-256 on your computer and paste it below.</p>
+      <div class="mh-line">
+        <label>Expected archive SHA-256<input autocomplete="off" spellcheck="false" maxlength="64" data-expected></label>
+        <label>Local WACZ file<input type="file" accept=".wacz" data-archive></label>
+        <label>Or paste the file SHA-256<input autocomplete="off" spellcheck="false" maxlength="64" data-local></label>
+        <button type="button" class="rc-btn" data-compare>Check archive</button>
+      </div>
+      <p role="status" data-outcome></p>
+    </details>
+    <noscript>Enable JavaScript for local comparisons or compare the full SHA-256 values manually.</noscript>
+  </section>
+{%- endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ title }} · Research Console</title>
+  <link rel="stylesheet" href="{{ ui.mount }}/static/workspace.css">
+  <link rel="stylesheet" href="{{ ui.mount }}/static/modules.css">
+  <script defer src="{{ ui.mount }}/static/workspace.js"></script>
+</head>
+<body class="rc-body">
+{% call frame(ui, section, title) %}
+{% if not ui.module_cases %}
+  <div class="rc-line mh-panel rc-section">
+    <p class="rc-quiet">Integrated reports · Open a related report to check the suggested fields before searching.</p>
+    <a class="rc-inline" href="{{ ui.base }}/module/{{ section }}">All module tools {{ icon('right',16) }}</a>
+  </div>
+{% endif %}
+{% if section == 'dashboard' %}
+  {% if ui.module_cases %}
+  {% call dashboard(ui) %}
+    {% set lead = starts.items|first if ui.combined or ui.modules|length == 1 else none %}
+    {% if lead %}
+      <h2>{{ 'Follow a name across records' if ui.combined else lead.question }}</h2>
+      <p class="mh-home-description">{{ lead.action }}</p>
+    {% elif ui.modules %}
+      <h2>Build a private case</h2>
+      <p>Choose a report below. Review the source and date of each result before saving it to a case.</p>
+    {% else %}
+      <h2>No research modules available</h2>
+      <p>Ask your administrator to check which modules and data sources your account can use.</p>
+    {% endif %}
+    <div class="mh-home-actions">
+      {% if lead %}
+        <a class="rc-btn" data-start-report href="{{ lead.url }}"{% if not ui.combined %} {{ new_tab(ui) }}{% endif %}>
+          {{ icon('search',17) }}{{ lead.label }}{% if not ui.combined and ui.access.new_tabs %} {{ icon('arrow',15) }}{% endif %}
+        </a>
+      {% elif not ui.modules %}
+        <a class="rc-btn" href="{{ ui.link('account') }}">{{ icon('account',17) }}My account</a>
+      {% endif %}
+      <a class="rc-btn{% if lead or not ui.modules %} mh-secondary{% endif %}" data-start-cases
+         href="{{ ui.link('module_cases') }}">{{ icon('cases',17) }}My cases</a>
+    </div>
+  {% endcall %}
+  {% else %}
+    {{ dashboard(ui) }}
+  {% endif %}
+{% elif section == 'account' %}
+  <div class="rc-heading"><h1>{{ title }}</h1></div>
+  <div class="mh-panel mh-identity" id="mh-identity">
+    <section aria-labelledby="mh-name">
+      <div class="mh-heading">
+        <span class="rc-avatar" aria-hidden="true">{{ ui.initials }}</span>
+        <h2 id="mh-name" dir="auto">{{ ui.name }}</h2>
+      </div>
+      <dl class="mh-facts">
+        <div><dt>Console role</dt><dd data-console-role>{{ console_role }}</dd></div>
+        <div><dt>Can manage accounts</dt><dd data-manager>{{ 'Yes' if ui.access.manager else 'No' }}</dd></div>
+      </dl>
+      {% if ui.access.manager %}
+        <a class="rc-inline" data-action="admin" href="{{ ui.link('admin') }}">Administration {{ icon('right',16) }}</a>
+      {% endif %}
+    </section>
+    <section aria-labelledby="mh-security">
+      <h2 id="mh-security">Account security</h2>
+      <p class="rc-quiet">Change your password or manage optional two-factor authentication. This setting applies to your own sign-in across all modules.</p>
+      <p><a class="rc-inline" href="{{ ui.link('security') }}#two-factor" rel="noreferrer">Enable or disable 2FA {{ icon('right',16) }}</a></p>
+      <div class="mh-line">
+        <a class="rc-btn" data-action="security" href="{{ ui.link('security') }}" {{ new_tab(ui) }}>
+          {{ icon('lock',16) }} Security settings {{ icon('arrow',15) }}
+        </a>
+        <a class="rc-btn rc-ghost" data-action="signout" href="{{ ui.link('signout') }}">{{ icon('logout',16) }} Sign out</a>
+      </div>
+    </section>
+  </div>
+  <section class="rc-section" id="mh-modules" aria-labelledby="mh-my-modules">
+    <div class="rc-line">
+      <h2 id="mh-my-modules">My modules</h2>
+      {% if ui.modules %}<a class="rc-inline" href="{{ ui.link('tools') }}">All tools {{ icon('right',16) }}</a>{% endif %}
+    </div>
+    {% if ui.modules %}
+      <ul class="mh-panel mh-list">
+        {% for m in ui.modules %}
+        <li>
+          <a class="mh-access" data-module="{{ m.app_id }}" href="{{ ui.link(m.app_id) }}">
+            {{ module_icon(m.icon) }}<strong>{{ m.title }}</strong>
+            <span class="mh-role">Role <b data-role>{{ source_roles[m.app_id] }}</b></span>{{ icon('next',16) }}
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="mh-panel mh-empty">No modules are available to this account. If you expected access, ask an administrator to check your permissions.</p>
+    {% endif %}
+  </section>
+{% elif section == 'admin' %}
+  <div class="rc-heading"><h1>{{ title }}</h1></div>
+  {% if ui.access.manager %}
+    <nav class="rc-cards mh-management" id="mh-management" aria-label="Account and access management">
+      {% for key, label, symbol, description in [
+        ('users','Users and access','people','Manage accounts and assign individual module roles.'),
+        ('registry','Module registry','grid','Review registrations and sign-in settings.'),
+        ('audit','Activity history','clock','Review sign-ins and changes to permissions.')
+      ] %}
+        <a class="rc-card" data-action="{{ key }}" href="{{ ui.link(key) }}" {{ new_tab(ui) }}>
+          {{ module_icon(symbol) }}<div><strong>{{ label }}</strong><p>{{ description }}</p></div>{{ icon('arrow',16) }}
+        </a>
+      {% endfor %}
+    </nav>
+    <section class="rc-section" id="mh-installations" aria-labelledby="mh-status">
+      <div class="rc-line">
+        <h2 id="mh-status">Module installations</h2>
+        <a class="rc-inline" href="{{ ui.link('account') }}">My access {{ icon('right',16) }}</a>
+      </div>
+      <p class="rc-quiet">This read-only list shows the modules bundled with Research Console. Report counts reflect configuration. Each user still needs a module grant and an available data source.</p>
+      <ul class="mh-panel mh-list">
+        {% for status, count in inventory %}
+        {% set m = status.module %}
+        <li class="mh-install" data-grant="{{ m.grant }}" data-state="{{ status.state }}">
+          <div class="mh-heading">
+            {{ module_icon(m.grant) }}
+            <div><strong>{{ m.title }}</strong><small>Grant <code>{{ m.grant }}</code></small></div>
+          </div>
+          <dl class="mh-facts">
+            <div><dt>Bundle version</dt><dd>{{ m.version }}</dd></div>
+            <div><dt>Configured reports</dt><dd data-count>{{ count }}</dd></div>
+            <div><dt>Installation</dt><dd><span class="mh-state">{{ 'Available to install' if status.state == 'available' else status.state|capitalize }}</span></dd></div>
+          </dl>
+        </li>
+        {% else %}
+          <li class="mh-empty">No bundled modules to display.</li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+{% elif section == 'combined' %}
+  <div class="rc-heading"><h1>{{ title }}</h1></div>
+  <p class="rc-quiet">Search by name prefix across Form 990 and Oregon campaign records. Campaign matching can omit middle initials and suffixes. A shared name is only a lead.</p>
+  <form class="mh-panel mh-line rc-section" action="{{ ui.link('combined') }}" method="post" autocomplete="off">
+    {{ hidden('search', search) }}
+    <label>Person or organization<input name="name" maxlength="120" minlength="2" value="{{ name }}" required spellcheck="false"></label>
+    <button class="rc-btn">{{ icon('search',17) }} Search both sources</button>
+  </form>
+  {% if invalid and not correction %}<p class="mh-warning" role="alert">Enter a name accepted by both sources, with at least two characters. Use a separate report for an identifier.</p>{% endif %}
+  {% if lead %}<aside class="mh-panel rc-section"><h2>Starting record</h2>{{ evidence(lead) }}</aside>{% endif %}
+  {% for source, spec, label, batch, issue, target in groups %}
+  <section class="rc-section mh-group">
+    <p class="mh-tag">{{ 'Form 990' if source == 'irs990' else 'Oregon campaign finance' }} · {{ label }}</p>
+    <div class="rc-line"><h2>{{ spec.title }}</h2><a class="rc-inline" href="{{ target }}">Refine in report {{ icon('right',16) }}</a></div>
+    <p class="rc-quiet">{{ spec.summary }}</p>
+    {{ results(batch, issue, target=target) }}
+  </section>
+  {% endfor %}
+{% elif section == 'tools' %}
+  {{ directory(ui) }}
+{% elif section == 'guide' %}
+  <div class="rc-heading"><h1>Research guide</h1>
+    {% if ui.modules %}<a class="rc-btn rc-ghost" href="{{ ui.link('tools') }}">{{ icon('list',17) }}All tools</a>{% endif %}
+  </div>
+  <div class="mh-guide">
+    <section aria-labelledby="mh-start">
+      {% if starts.items %}
+      <h2 id="mh-start">Start with a question</h2>
+      <p class="rc-quiet">Choose a question for tips and a blank search form.</p>
+      {% for item in starts.items %}
+      <details class="rc-walkthrough" data-question="{{ item.symbol }}"{% if loop.first and (ui.combined or loop.length == 1) %} open{% endif %}>
+        <summary>{{ module_icon(item.symbol) }}<span><small>{{ item.source }}</small><strong>{{ item.question }}</strong></span>{{ icon('down',18) }}</summary>
+        <div>
+          <ol>
+            <li>{{ item.action }}</li>
+            {% if not item.report %}<li>Already in a report? Choose <strong>Follow name</strong> on an eligible row to search both sources with that name.</li>{% endif %}
+            <li>{{ item.check }}</li>
+          </ol>
+          <a class="rc-inline" href="{{ item.url }}"{% if item.report %} {{ new_tab(ui) }}{% endif %}>
+            {% if item.report %}Open {% endif %}{{ item.label }} {{ icon('arrow' if item.report and ui.access.new_tabs else 'right',16) }}
+          </a>
+        </div>
+      </details>
+      {% endfor %}
+      {% elif ui.modules %}
+      <h2 id="mh-start">Choose a report</h2>
+      <p class="rc-quiet">Open All tools to find the reports available to your account.</p>
+      {% else %}
+      <h2 id="mh-start">No research modules available</h2>
+      <p class="rc-quiet">Ask your administrator to check your module access.</p>
+      {% endif %}
+    </section>
+    <section class="mh-panel mh-case-guide" aria-labelledby="mh-save">
+      {% if ui.modules %}
+      <h2 id="mh-save">{{ icon('cases') }}From a report to a case</h2>
+      <ol>
+        <li>Check the reporting period and identifiers. Narrow the search if the preview is incomplete.</li>
+        <li>Choose <strong>Save to private case</strong> on an eligible row. Review the details, then confirm the save in a new or existing case.</li>
+        <li>Reopen the case to compare observations. Matching names alone cannot establish identity.</li>
+      </ol>
+      {% else %}
+      <h2 id="mh-save">{{ icon('cases') }}Your private library</h2>
+      <p class="rc-quiet">You can create a case now and add evidence when your sources are available.</p>
+      {% endif %}
+      <a class="rc-btn" href="{{ ui.link('module_cases') }}">My cases {{ icon('right',16) }}</a>
+      <p class="rc-quiet">You need continued access to every source in a case. Keep downloaded copies private.</p>
+      <details>
+        <summary>Forms and access</summary>
+        <p>Forms expire after five minutes. Reopen a form if access or the underlying release changes.</p>
+      </details>
+      {% if 'osint' in ui.access.modules %}
+      <details>
+        <summary>Reviewing retained captures</summary>
+        <p>Some providers and older records fall outside the available reports. Check the saved timestamp and record checksum. Neither a matching handle nor a checksum verifies identity.</p>
+      </details>
+      {% endif %}
+      {% if 'legiview' in ui.access.modules or 'edscanner' in ui.access.modules %}
+      <details>
+        <summary>Working with archives</summary>
+        <p>Use record IDs to find versions. Check the event and archive dates separately. A listing alone cannot establish that a file is available or searchable.</p>
+        <p>Compare checksums only for files. Matching copies can repeat the same account and cannot establish independent corroboration.</p>
+      </details>
+      {% endif %}
+    </section>
+  </div>
+{% elif pair is defined %}
+  <div class="rc-heading"><h1>Compare evidence</h1></div>
+  <p class="rc-quiet">Private case · {{ case.title }}</p>
+  <div class="mh-review rc-section">
+    {% for item in pair %}
+    <section class="mh-panel">
+      <h2>{{ item.caption }}</h2>
+      {{ evidence(case.references|selectattr('ref','equalto',item.ref)|first) }}
+    </section>
+    {% endfor %}
+  </div>
+  <section class="mh-panel rc-section">
+    <h2>Review relationship</h2>
+    {% if previous %}
+      <p>Current assessment · {{ kinds[previous.kind] }} · {{ decisions[previous.decision] }}</p>
+      <p dir="auto">{{ previous.note }}</p>
+    {% endif %}
+    <p class="rc-quiet">This assessment applies only to these records. It cannot establish identity or prove a payment by itself.</p>
+    <form method="post" class="mh-line" autocomplete="off">
+      {{ hidden('assess',assessment) }}
+      <label>Relationship<select name="kind" required>
+        <option value="">Choose a relationship</option>
+        {% for key,label in kinds.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+      </select></label>
+      <label>Decision<select name="decision" required>
+        {% for key,label in decisions.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+      </select></label>
+      <label class="mh-reason">Reason for this assessment<textarea name="note" maxlength="600" required rows="3"></textarea></label>
+      <button class="rc-btn">Save assessment</button>
+    </form>
+  </section>
+{% elif section == 'module_cases' %}
+  {% if case is defined %}
+    <a class="rc-inline" href="{{ ui.link('module_cases') }}">My cases</a>
+    <div class="rc-heading"><h1 dir="auto">{{ case.title }}</h1>
+      <form method="post">{{ hidden('print',printable) }}<button class="rc-btn">{{ icon('download',16) }} Download case report</button></form>
+    </div>
+    <p class="rc-quiet">Private copy · Review notes are omitted. Keep downloaded reports secure.</p>
+    {% if explorer and explorer.items|length > 1 %}
+      <section class="mh-panel rc-section">
+        <h2>Compare saved evidence</h2>
+        {% for a, b, edge in clues[:8] %}
+          <p class="mh-assessment"><strong>{{ a.caption }} and {{ b.caption }} · {{ edge.label }}</strong><br>{{ edge.reason }}</p>
+        {% endfor %}
+        {% if clues|length > 8 %}<p class="rc-quiet">Showing 8 of {{ clues|length }} possible connections. The case report lists matching groups.</p>{% endif %}
+        <form method="post" class="mh-line" autocomplete="off">
+          {{ hidden('compare',compare) }}
+          {% for field,label in [('first','First record'), ('second','Second record')] %}
+            <label>{{ label }}<select name="{{ field }}" required>
+              <option value="">Choose a record</option>
+              {% for slot,item in explorer.items.items() %}<option value="{{ slot }}">{{ item.option }}</option>{% endfor %}
+            </select></label>
+          {% endfor %}
+          <button class="rc-btn">Compare evidence</button>
+        </form>
+        {% for first,second,review,hidden_pair in explorer.ledger %}
+        <details class="mh-assessment">
+          <summary>{{ first.caption }} and {{ second.caption }} · {{ kinds[review.kind] }} · {{ decisions[review.decision] }}</summary>
+          <p dir="auto">{{ review.note }}</p><small>{{ review.reviewed_at }}</small>
+          {% for past in review.history|reverse %}
+          <p>{{ past.reviewed_at }} · {{ kinds[past.kind] }} · {{ decisions[past.decision] }}</p>
+          <p dir="auto">{{ past.note }}</p>
+          {% endfor %}
+        </details>
+        {% endfor %}
+      </section>
+    {% endif %}
+    {% for row in case.references %}
+      <article class="mh-panel rc-section">
+        {% set reopen = ui.reopen(row) %}
+        <div class="rc-line"><strong>Reference {{ loop.index }}</strong>
+          {% if reopen %}<a class="rc-inline" href="{{ reopen }}">Reopen report {{ icon('right',16) }}</a>{% endif %}</div>
+        {{ evidence(row) }}
+      </article>
+    {% else %}
+      <p class="mh-panel rc-section">No evidence saved yet.{% if ui.modules %} <a href="{{ ui.link('tools') }}">Open a report</a> to add your first observation.{% endif %}</p>
+    {% endfor %}
+  {% else %}
+    <div class="rc-heading"><h1>My cases</h1></div>
+    <div class="mh-panel">{{ name_case(ticket('create'), 'create', 'Create case') }}</div>
+    <section class="rc-section">
+      <h2>Private library</h2>
+      {% for row in cases %}
+        <form method="post" class="mh-row">
+          {{ hidden('open',ticket('open',row.id)) }}
+          <button class="mh-open"><strong dir="auto">{{ row.title }}</strong>
+            <span>{{ row.reference_count|default(0) }} saved · {{ row.id[-6:] }} {{ icon('right',16) }}</span></button>
+        </form>
+      {% else %}
+        <p class="rc-quiet">No cases available. {% if ui.modules %}Create one here or save a result from a report.{% else %}You need access to every source used by a case to reopen it.{% endif %}</p>
+      {% endfor %}
+    </section>
+  {% endif %}
+{% elif saved is defined %}
+  <div class="rc-heading"><h1>Evidence saved</h1></div>
+  <section class="mh-panel">
+    <h2 dir="auto">{{ saved.title }}</h2>
+    <p>{{ saved.reference_count }} saved. You can return to this case from your private library.</p>
+    <div class="mh-line">
+      <a class="rc-btn" href="{{ ui.link('module_cases') }}">My cases {{ icon('right',16) }}</a>
+      <a class="rc-inline" href="{{ ui.link(section) }}">Browse reports</a>
+    </div>
+  </section>
+{% elif collection_selection is defined %}
+  <a class="rc-inline" href="{{ ui.link(section) }}/{{ spec.key }}">Back to {{ spec.title }}</a>
+  <div class="rc-heading"><h1>{{ title }}</h1></div>
+  {% if release %}<p class="mh-tag">Source release · {{ release }}</p>{% endif %}
+  {% if section == 'edscanner' %}{% include 'modules/education_collection.html' %}
+  {% else %}{% include 'modules/legislative_collection.html' %}{% endif %}
+{% elif module is defined %}
+  <div class="rc-intro">{{ module_icon(module.icon) }}<div><h1>{{ title }}</h1><p>{{ module.summary }}</p></div></div>
+  {% set collection_jump = (education_links and education_links.discover) or collection_links %}
+  {% if operation_link or collection_jump %}
+  <nav class="mh-line rc-section" aria-label="Data and collection">
+    {% if operation_link %}<a class="rc-inline" href="{{ operation_link[0] }}">{{ operation_link[1] }} {{ icon('right',16) }}</a>{% endif %}
+    {% if collection_jump %}<a class="rc-inline" href="#collection-tools">Collection tools {{ icon('down',16) }}</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% if board_text_size %}
+  <section class="mh-panel rc-section mh-sheet">
+    <h2>Find a topic on an agenda</h2>
+    <p>Search {{ board_text_size }} reviewed Oregon board agenda {{ 'PDF' if board_text_size == 1 else 'PDFs' }} for a word or phrase, then check the original document.</p>
+    <a class="rc-inline" href="{{ ui.link(section) }}/board_documents#board-text">Search inside agendas {{ icon('right',16) }}</a>
+  </section>
+  {% endif %}
+  {% if irs_help %}
+  <nav aria-label="Nonprofit research shortcuts" class="mh-line rc-section">
+    <a class="rc-btn" href="{{ ui.link(section) }}/ask_database#questions">Ask about a nonprofit</a>
+    <a class="rc-btn rc-ghost" href="{{ ui.link(section) }}/nonprofit_deep_dive">Annual profile and filings</a>
+    {% if irs_connected %}<a class="rc-btn rc-ghost" href="{{ ui.link(section) }}/ask_database#federal">Federal lobbying</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% if directory_only %}
+  <section class="mh-panel rc-section">
+    <h2>District directory available</h2>
+    <p>Find districts by state, NCES ID, name, agency type, website availability or enrollment. This publication contains no board or labor records. Empty results cannot tell you whether a district published documents.</p>
+    <a class="rc-inline" href="{{ ui.link(section) }}/districts">Search districts {{ icon('right',14) }}</a>
+  </section>
+  {% endif %}
+  {% if review_links %}
+  <section class="mh-panel rc-section">
+    <h2>Campaign review</h2>
+    {% if desk_url %}
+    <a class="rc-btn" href="{{ desk_url }}" target="_blank" rel="noopener noreferrer">Edit investigations and saved findings ↗</a>
+    {% endif %}
+    <p>Check the active personal or shared workspace in the campaign window before editing. Use <strong>Review lead</strong> on a screening result to compare its IDs with a saved finding.</p>
+    <div class="mh-line">
+      <a class="rc-inline" href="{{ review_links.investigations }}" target="_blank" rel="noopener noreferrer">Campaign investigations ↗</a>
+      <a class="rc-inline" href="{{ review_links.saved_findings }}" target="_blank" rel="noopener noreferrer">Saved findings ↗</a>
+    </div>
+  </section>
+  {% endif %}
+  <div id="rc-module-tools" tabindex="-1">
+    {% if module.groups|length > 1 %}{{ tool_filter(module.groups, grouped=true) }}{% endif %}
+    {{ tool_list(ui, module) }}
+  </div>
+  {{ specialist_work() }}
+  {% if education_links %}{{ school_work() }}{% endif %}
+  {% if collection_links %}{{ collections() }}{% endif %}
+{% elif lead is defined and review_links %}
+  <a class="rc-inline" href="{{ ui.link(section) }}/{{ spec.key }}">Return to {{ spec.title }}</a>
+  <div class="rc-heading"><h1>{{ title }}</h1></div>
+  <section class="mh-panel rc-section mh-sheet">
+    <div class="mh-tag">Row {{ number }}{% if release %} · {{ release }}{% endif %}</div>
+    <h2>Review a campaign lead</h2>
+    <p>{{ lead.caution }}</p>
+    <dl class="mh-facts">{% for label, value in lead.facts %}<div><dt>{{ label }}</dt><dd dir="auto">{{ value }}</dd></div>{% endfor %}</dl>
+    <p>Committee IDs · <code>{{ lead.committees|join(', ') or 'None available' }}</code></p>
+    <p>Transaction IDs · <code>{{ lead.transactions|join(', ') or 'None available' }}</code></p>
+    <details><summary>See every field in this result</summary>
+      <dl>{% for label, value in cells %}<dt>{{ label }}</dt><dd dir="auto">{{ value }}</dd>{% endfor %}</dl>
+    </details>
+    <div class="mh-line">{% for url, label, code in shortcuts(lead_columns, lead_row) %}
+      <form method="post" action="{{ url }}">{{ hidden('prepare', code) }}<button class="mh-related">{{ label }} {{ icon('right',14) }}</button></form>
+    {% endfor %}</div>
+  </section>
+  <section class="mh-panel rc-section mh-sheet">
+    <h2>Check for a saved finding</h2>
+    <p>Open <a class="rc-inline" href="{{ review_links.saved_findings }}" target="_blank" rel="noopener noreferrer">Saved findings ↗</a> and check the selected workspace. Its search can match part of an ID. Paste IDs from a finding to check for exact matches here. Keep leading zeros.</p>
+    {% if comparison is not none %}
+    <div role="status">
+      <strong>{{ kind|capitalize }} IDs in both lists</strong> · <code>{{ comparison[0]|join(', ') or 'None' }}</code><br>
+      <strong>Entered IDs missing from the comparable list</strong> · <code>{{ comparison[1]|join(', ') or 'None' }}</code>
+    </div>
+    {% endif %}
+    {% if lead.committees or lead.transactions %}
+    <form class="mh-line" method="post" autocomplete="off">
+      {{ hidden('compare_ids',compare_ticket) }}
+      <label>ID type<select name="kind">
+        {% if lead.committees %}<option value="committee">Committee</option>{% endif %}
+        {% if lead.transactions %}<option value="transaction" {% if kind == 'transaction' %}selected{% endif %}>Transaction</option>{% endif %}
+      </select></label>
+      <label>IDs separated by commas or lines<textarea name="entered" rows="2" maxlength="512" required spellcheck="false"></textarea></label>
+      <button class="rc-btn">Compare IDs</button>
+    </form>
+    <p class="rc-quiet">This worksheet expires five minutes after the report runs. Comparing IDs does not save a finding or establish a connection.</p>
+    {% endif %}
+    <h2>Continue in the campaign workspace</h2>
+    {% if desk_url %}
+    <p>To start a new investigation, copy this public lead into the working question. To review an existing finding, paste one exact ID in the editor. Check the original filing before drawing conclusions.</p>
+    <div class="mh-line">
+      <label>Lead summary<textarea readonly rows="5" spellcheck="false">{{ spec.title }} · row {{ number }}{% if release %} · {{ release }}{% endif %}
+Committee IDs · {{ lead.committees|join(', ') or 'None' }}
+Transaction IDs · {{ lead.transactions|join(', ') or 'None' }}
+{{ lead.caution }}</textarea></label>
+    </div>
+    <p><a class="rc-btn" href="{{ desk_url }}" target="_blank" rel="noopener noreferrer">Edit investigations and saved findings ↗</a></p>
+    {% endif %}
+    <p>Confirm the personal or shared workspace before saving. Reapply the report filters and check any saved exclusions there. Saving the same finding again can replace earlier notes and labels.</p>
+    <div class="mh-line">
+      <a class="rc-btn" href="{{ review_links[spec.key] }}" target="_blank" rel="noopener noreferrer">Open original report ↗</a>
+      <a class="rc-inline" href="{{ review_links.investigations }}" target="_blank" rel="noopener noreferrer">Campaign investigations ↗</a>
+    </div>
+  </section>
+{% elif reference is defined %}
+  <div class="rc-heading"><h1>Review evidence</h1></div>
+  <div class="mh-review">
+    <section class="mh-panel">
+      <div class="mh-tag">{{ spec.title }}</div>
+      {{ evidence(reference) }}
+      {% if reference.source == 'osint' %}
+      <p class="rc-quiet">The case keeps this capture reference and recorded checksum. The source can replace a capture. A saved reference cannot recover the original content.</p>
+      {% elif reference.source in ('legiview','edscanner') %}
+      <p class="rc-quiet">The case will keep this dated description. It will not copy files or update when the archive changes.</p>
+      {% else %}
+      <p class="rc-quiet">Only this dated summary will be saved. Check for overlap with other citations before adding amounts.</p>
+      {% endif %}
+    </section>
+    <section class="mh-panel">
+      <h2>Choose a private case</h2>
+      {% if cases %}
+      <form method="post" class="mh-line" autocomplete="off">
+        {{ hidden('save', save) }}
+        <label>Existing case<select name="case_id" required>
+          <option value="">Choose a case</option>
+          {% for c in cases %}<option value="{{ c.id }}">{{ c.title }} · {{ c.id[-6:] }}</option>{% endfor %}
+        </select></label>
+        <button class="rc-btn">Save to case</button>
+      </form>
+      {% endif %}
+      {{ name_case(save,'save','Create case and save') }}
+      <a class="rc-inline" href="{{ ui.link(section) }}/{{ spec.key }}">Cancel</a>
+    </section>
+  </div>
+{% else %}
+  <a class="rc-inline" href="{{ ui.link(section) }}">Browse reports</a>
+  <div class="rc-heading"><h1>{{ title }}</h1></div>
+  {% if release %}<p class="mh-tag">Source release · {{ release }}</p>{% endif %}
+  {% if personal %}
+  <p class="mh-tag">Your private workspace</p>
+  <p>Run this report to read retained metadata from your own OSINT workspace. No provider will be contacted. Download within 60 seconds. A changed capture requires a new search.</p>
+  {% endif %}
+  {% if section == 'edscanner' and release and release.endswith('-districts-only') %}
+  <p class="mh-warning">This release contains the district directory only. Board records and labor agreements have no coverage here. An empty result says nothing about what a district published.</p>
+  {% endif %}
+  <p class="rc-quiet">{{ spec.summary }}</p>
+  {% if vendor_detail is defined %}{% include 'modules/vendor_items.html' %}{% endif %}
+  {% if check_action %}
+  {% set checks = {
+    'owner_jobs': ('My archive jobs', 'Check your collection history without starting or retrying a job.'),
+    'filing_status': ('Check filing data', 'IRS administrators · Nonprofit and union reports'),
+    'campaign_status': ('Check campaign data', 'Campaign finance administrators · Published data only'),
+    'education_status': ('Check publication status', 'EdScanner administrators · Shared data only'),
+    'legislative_status': ('Check collection status', 'LegiView administrators · All sessions')
+  } %}
+  <form class="mh-line rc-section" method="post">
+    {{ hidden(check_action, filing_ticket if check_action == 'filing_status' else ticket(check_action)) }}
+    <button id="data-check" type="submit" class="rc-btn rc-ghost">{{ checks[check_action][0] }}</button>
+    <span class="rc-quiet">{{ checks[check_action][1] }}</span>
+  </form>
+  {% if publication_choices %}{% include 'modules/publication_review.html' %}{% endif %}
+  {% if archive_jobs is defined %}{% include 'modules/owner_jobs.html' %}{% endif %}
+  {% if filing_health is defined %}{% include 'modules/filing_status.html' %}{% endif %}
+  {% if campaign_health is defined %}{% include 'modules/campaign_status.html' %}{% endif %}
+  {% if publication_status is defined %}{% include 'modules/education_status.html' %}{% endif %}
+  {% if collection_status is defined %}{% include 'modules/legislative_status.html' %}{% endif %}
+  {% endif %}
+  {% if board_text_size %}{% include 'modules/board_text.html' %}{% endif %}
+  {% if compatible and not prepared and not invalid and batch is not defined %}
+  <details class="mh-panel rc-section" data-irs-bookmark="{{ spec.key }}">
+    <summary>Open an existing IRS bookmark</summary>
+    <p>Use a public {% if spec.key == 'filings_by_eins' %}filing index for one EIN, covering all tax years{% elif spec.key == 'ngo_related_orgs_sched_r' %}Schedule R result for one EIN, excluding unrelated partnerships{% elif spec.key == 'ngo_contractors_out' %}contractor result for one EIN{% else %}annual vendor result for one union file number, with all unions selected{% endif %}. Private history and original form tokens stay on the original server.</p>
+    <form method="post" class="mh-line" autocomplete="off">
+      {{ hidden('bookmark',ticket('bookmark')) }}
+      <label>Original result link<input name="bookmark" type="text" required maxlength="2048" spellcheck="false"></label>
+      <button class="rc-btn">Review filters</button>
+    </form>
+  </details>
+  {% endif %}
+  {% if filter_action == 'forget_filters' %}
+    <p class="mh-tag" role="status">The temporary filters for this report were cleared.</p>
+  {% elif filter_action %}
+    <p class="mh-tag" role="status">{% if filter_action == 'keep_filters' %}Filters kept for this sign-in. {% endif %}Check the filters below and select Run report to search again.</p>
+  {% endif %}
+  {% if filter_controls and filter_controls.review %}
+  <section class="mh-panel rc-section" aria-label="Temporary filters">
+    <div class="rc-line">
+      <strong>Temporary filters</strong>
+      <form method="post">{{ hidden('review_filters',filter_controls.review) }}<button class="rc-btn rc-ghost">Review kept filters</button></form>
+      <form method="post">{{ hidden('forget_filters',filter_controls.forget) }}<button class="rc-btn rc-ghost">Forget filters</button></form>
+    </div>
+    <p class="rc-quiet">One set for this report and sign-in, available for up to 30 minutes. Reviewing it replaces the form without running a search.</p>
+  </section>
+  {% endif %}
+  {% if imported %}<p class="mh-tag" role="status">Bookmark ready. Review these filters and run against the current release. The Console previews up to 25 rows.</p>{% endif %}
+  {% if revisit %}
+  <section class="mh-panel rc-section" aria-label="Review public identifiers">
+    {% if section == 'osint' %}
+    <h2>Check a saved {{ revisit.record }} capture</h2>
+    <p>{{ capture_target.provider }} · {{ capture_target.api }} · {{ capture_target.kind }} {{ capture_target.item }}</p>
+    <p>Captured UTC {{ capture_target.captured }}. Run within 60 seconds to compare the item, capture time and recorded checksum in your workspace.</p>
+    <p class="rc-quiet">You can narrow the results by account. Changing the platform starts a separate search. Only the displayed rows are compared. No case details are sent to a provider.</p>
+    {% elif section == 'edscanner' %}
+    <h2>{{ revisit.record }}</h2>
+    <p>Run the prepared filters to compare the saved identifiers with the current Education publication. Editing them starts a separate lookup. Your saved evidence stays unchanged.</p>
+    <p class="rc-quiet">A meeting checksum covers normalized meeting information. A file checksum covers document bytes. Matching identifiers alone cannot establish unchanged content.</p>
+    {% elif section == 'legiview' %}
+    <h2>{{ revisit.record }}</h2>
+    <p>Run these filters to compare the saved public identifiers with the current release. Changing filters starts a separate lookup. The saved observation stays in the case.</p>
+    <p class="rc-quiet">A committee appearance cannot establish affiliation. Check the submitter, the party represented and the version separately. A checksum in this comparison refers to archive metadata.</p>
+    {% elif section == 'cfor' %}
+    <h2>{{ revisit.record }}</h2>
+    {% if spec.key == 'committee_statement_history' %}
+    <p>Enter the person's reported name. This checks the committee and statement effective date only. Compare the recorded role and time. A statement cannot establish tenure.</p>
+    {% elif spec.key == 'amended_transaction_chains' %}
+    <p>Compare versions using the transaction, original and filer IDs. Check the direction, role and dates. An employer mention does not attribute a payment to the employer.</p>
+    {% elif spec.key == 'committee_reconciliation' %}
+    <p>Review the sender's report window and tolerance. Check both committees and both transaction IDs. A candidate pairing cannot establish the path of money.</p>
+    {% elif spec.key == 'committee_transfers' %}
+    <p>Review transfers between the two committees. The comparison uses the transaction and original IDs as well as both committee IDs.</p>
+    {% else %}
+    <p>Compare filer IDs across all recorded names. Check name variants, filters and amendments before comparing totals.</p>
+    {% endif %}
+    <p class="rc-quiet">Keep the prepared filters unchanged to locate these keys in the displayed rows. Editing them starts a separate lookup. The original observation stays in your case.</p>
+    {% else %}
+    <h2>Compare with {{ 'report' if spec.key.startswith('olms_') else 'filing' }} {{ revisit.record }}</h2>
+    <p>Review the filters before running this report. Keep them unchanged to check the displayed rows for this ID. Editing them starts an independent lookup.</p>
+    <p class="rc-quiet">{% if spec.key.startswith('olms_') %}Years refer to the period end. An amendment can change the latest report ID.{% else %}All filing versions are included. Amounts can repeat across returns.{% endif %} The original observation stays in your case.</p>
+    {% endif %}
+  </section>
+  {% endif %}
+  {% if irs_connected and section == 'irs990' and spec.key == 'nonprofit_deep_dive' %}
+  <p class="rc-quiet">For original XML, run Annual overview with no year filters. The ZIP is available for complete lists of up to 25 public filings. <a class="rc-inline" href="{{ original_profile }}" rel="noopener noreferrer" target="_blank">Original profile ↗</a></p>
+  {% endif %}
+  {% if assisted %}
+  {% if help_error %}<p role="alert" class="mh-warning">{{ help_error }}</p>{% endif %}
+  <section id="questions" class="mh-panel rc-section">
+    <h2>Ask about a nonprofit</h2>
+    <p>Try “Show contractors for EIN 00-0000001 in 2024” or “Who are the officers of 000000001?” You can also ask about grants, related organizations and annual finances.</p>
+    <form method="post" class="mh-line" autocomplete="off">
+      {{ hidden('question', ticket('question')) }}
+      <label>Question<input name="question" required maxlength="240" spellcheck="false"></label>
+      <button class="rc-btn">Find a report</button>
+    </form>
+    <p class="rc-quiet">Uses local report rules. Review the filters before running a query.</p>
+    {% if suggestion %}
+    <form method="post" action="{{ suggestion[0] }}" class="mh-line">
+      {{ hidden('prepare', suggestion[2]) }}
+      <button class="rc-btn">Review filters · {{ suggestion[1] }} {{ icon('right',16) }}</button>
+    </form>
+    {% endif %}
+  </section>
+  {% if irs_connected %}
+  <section id="federal" class="mh-panel rc-section">
+    <h2>Federal lobbying</h2>
+    <p>Start with a name or one EIN. An EIN retrieves up to five filed names from recent local returns. Choose one before contacting LDA.gov.</p>
+    {% if lda_names %}
+    <form method="post" class="mh-line">
+      {{ hidden('lda_lookup', lda_ticket) }}
+      <label>Name to send to LDA.gov<select name="choice" required>{% for name in lda_names %}<option value="{{ loop.index0 }}">{{ name }}</option>{% endfor %}</select></label>
+      <button class="rc-btn">Search LDA.gov for this name</button>
+    </form>
+    {% elif lda_matches is defined %}
+    <h3>Possible matches for {{ lda_label }}</h3>
+    {% if lda_matches %}
+    <p>Names are leads. Check the role, state and associated registrant. The next request sends the selected role and ID to LDA.gov.</p>
+    <form method="post">
+      {{ hidden('lda_select', lda_ticket) }}
+      <fieldset class="mh-choices"><legend>Choose one record</legend>
+        {% for m in lda_matches %}<label><input type="radio" required name="choice" value="{{ loop.index0 }}">
+          {{ m.role|capitalize }} {{ m.entity_id }} · {{ m.name }}{% if m.state %} · {{ m.state }}{% endif %}{% if m.registrant %} · Registrant {{ m.registrant }}{% endif %}</label>{% endfor %}
+      </fieldset>
+      <button class="rc-btn">Request this record’s filings</button>
+    </form>
+    {% else %}<p role="status">No registrant or client matched this name.</p>{% endif %}
+    {% elif lda_filings is defined %}
+    <h3>{{ lda_party.role|capitalize }} {{ lda_party.entity_id }} · {{ lda_party.name }}</h3>
+    {% if lda_filings %}
+    <header class="mh-print-heading">
+      <strong>Research Console · LDA.gov</strong>
+      <h1>Federal lobbying filings</h1>
+      <p>{{ lda_party.role|capitalize }} {{ lda_party.entity_id }} · {{ lda_party.name }}</p>
+      <strong>{{ lda_filings|length }} filings shown · Check for amendments before adding amounts.</strong>
+    </header>
+    <form method="post">{{ hidden('lda_csv',lda_ticket) }}<button class="rc-btn rc-ghost">Download shown filings (CSV)</button></form>
+    <button type="button" class="rc-btn rc-ghost" data-print-report hidden>Print shown filings / Save PDF</button>
+    <p>CSV uses these results without contacting LDA.gov again. Check for amendments before adding amounts.</p>
+    <div class="mh-table" role="region" aria-label="Federal filings" tabindex="0"><table>
+      <thead><tr>{% for column in lda_headers %}<th scope="col">{{ column }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for row in lda_filings %}<tr>{% for v in row %}<td>{% if loop.last and v %}<a class="rc-inline" href="{{ v }}" target="_blank" rel="noopener noreferrer">Official filing ↗</a>{% else %}{{ v }}{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p role="status">No filings verified for this name and role.</p>{% endif %}
+    {% else %}
+    <form method="post" class="mh-line" autocomplete="off">
+      {{ hidden('lda_prepare',ticket('lda_prepare')) }}
+      <label>Organization name or EIN<input name="organization" minlength="2" maxlength="200" required spellcheck="false"></label>
+      <button class="rc-btn">Review name locally</button>
+    </form>
+    {% endif %}
+    <p class="rc-quiet">Selections and downloads expire in two minutes. Limit of 50 matches per role and 100 filings. <a href="{{ ui.link(section) }}/ask_database#federal" class="rc-inline">Start over</a></p>
+  </section>
+  {% endif %}
+  {% endif %}
+  {% if manual %}
+  <section class="mh-panel mh-sql">
+    <h2>{{ 'Form 990' if section == 'irs990' else 'Oregon campaign finance' }} · Read-only SQL</h2>
+    <p>Start with <strong>Validate only</strong> to check your statement. Choose <strong>Preview rows</strong> to run it. Use a single SELECT or WITH statement and end with LIMIT 1–25. List columns by name and keep the statement to 512 characters or fewer.</p>
+    <code>{{ 'SELECT ein, tax_year FROM returns LIMIT 5' if section == 'irs990' else 'SELECT tran_id, filer_id FROM transactions LIMIT 5' }}</code>
+    {% if section == 'cfor' %}<p>Transactions cover current, publicly disclosed records. Use the amendment reports for filing history.</p>{% endif %}
+    <details><summary>Available tables and columns</summary>
+      {% for table, columns in schema.items() %}<h3>{{ table }}</h3><p>{{ columns|join(', ') }}</p>{% endfor %}
+    </details>
+    <p class="rc-quiet">SQL stays local. The original Ask Database handles model-assisted questions and follow-ups. CSV downloads repeat the preview and expire after 60 seconds.</p>
+  </section>
+  {% endif %}
+  {% if spec.key == 'oregon_law_review' %}
+  <p class="mh-warning">Use the original disclosure review to check other filing chains or apply saved exclusions. Choose a narrower date range if you reach the record limit.</p>
+  {% endif %}
+  {% if capture %}<p class="mh-tag">Check the item ID and run within 60 seconds of the original results. <a href="{{ ui.link(section) }}/{{ spec.key }}">Look up a different item</a></p>
+  {% elif prepared and agenda %}
+  <p class="mh-tag">Your agenda search matched document {{ agenda.document_id }}, version {{ agenda.version_number }} (ID {{ agenda.version_id }}).
+    Run this report within five minutes of the search to locate that version. Changing the document ID starts a separate search.</p>
+  {% elif prepared %}<p class="mh-tag">Check the identifiers from your previous result before running this report. A shared name alone cannot establish identity.</p>{% endif %}
+  {% if handoff %}
+  <section class="mh-panel rc-section">
+    <h2>{{ 'Review the financial name' if handoff.origin else 'Review the testimony name' }}</h2>
+    <p>{{ handoff.source }} · <strong>{{ handoff.field }}</strong> · <bdi>{{ handoff.name }}</bdi></p>
+    {% if handoff.origin %}
+    <p>Choose a legislative session. Leave the measure blank to search all testimony in that session. The name must match the whole submitter or represented party field, ignoring ASCII case. City or organization alone cannot qualify.</p>
+    <p class="rc-quiet">No search has run. Confirm the spelling and run within 60 seconds of the financial results. A shared name alone cannot establish identity.</p>
+    {% else %}
+    <p>{% if section == 'irs990' %}This checks exact filed names in Form 990 Part VII.{% else %}This compares normalized names. Initials, punctuation and suffixes may differ.{% endif %} A shared spelling cannot establish identity.</p>
+    <p class="rc-quiet">No search has run. Choose any additional filters and run the report within 60 seconds of the testimony results.</p>
+    {% endif %}
+    <a class="rc-inline" href="{{ ui.link(section) }}/{{ spec.key }}">Start a separate search</a>
+  </section>
+  {% endif %}
+  {% if prerequisites %}
+  <nav class="mh-line" aria-label="Look up report identifiers">
+    {% for href, label in prerequisites %}
+    <a class="rc-inline" href="{{ href }}"{% if handoff %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ label }}{% if handoff %} (new tab){% else %} {{ icon('right',14) }}{% endif %}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+  <form class="mh-panel mh-line rc-section" method="post" autocomplete="off">
+    {{ hidden('run',ticket('run', handoff if handoff else capture if capture else revisit if revisit else agenda if prepared and agenda else none)) }}
+    {% for f in spec.fields %}
+    {% if handoff and handoff.origin and f.name in ('submitter','organization') %}
+    <input type="hidden" name="{{ f.name }}" value="">
+    {% elif discovery_rules and f.name == 'criterion' %}
+    <fieldset class="mh-discovery" aria-describedby="hint-criterion">
+      <legend>{{ f.label }}</legend>
+      <small id="hint-criterion">{{ f.hint }}</small>
+      <div>
+      {% set chosen = values.criterion.split(',') %}
+      {% for key, caption in discovery_rules %}
+        <label><input type="checkbox" name="rule_{{ key }}" value="1"{% if key in chosen %} checked{% endif %}>{{ caption }}</label>
+      {% endfor %}
+      </div>
+    </fieldset>
+    {% else %}
+    {% set affected = invalid_fields and f.name in invalid_fields %}
+    {% set focus_error = affected and f.name == invalid_fields[0] %}
+    {% if focus_error %}<p id="report-correction" class="mh-warning" role="alert">{{ correction }}</p>{% endif %}
+    <label{% if manual and f.name == 'sql' %} class="mh-editor"{% endif %}>{{ f.label }}
+      {% if manual and f.name == 'sql' %}
+      <textarea name="sql" rows="5" maxlength="{{ f.maximum }}" required aria-describedby="hint-sql" spellcheck="false" autocapitalize="off">{{ values.get(f.name,'') }}</textarea>
+      {% elif f.choices %}
+      <select name="{{ f.name }}" aria-describedby="hint-{{ f.name }}">
+        {% for value,caption in f.choices if not handoff or f.name != 'match' or value == 'exact' %}<option value="{{ value }}"{% if values.get(f.name,'')==value %} selected{% endif %}>{{ caption }}</option>{% endfor %}
+      </select>
+      {% else %}
+      <input type="text" name="{{ f.name }}" value="{{ values.get(f.name,'') }}" maxlength="{{ f.maximum }}" {% if f.required %}required{% endif %}{% if capture or handoff and f.name == 'name' %} readonly{% endif %} aria-describedby="hint-{{ f.name }}{% if affected %} report-correction{% endif %}"{% if affected %} aria-invalid="true"{% endif %}{% if focus_error %} autofocus{% endif %} spellcheck="false">
+      {% endif %}
+      <small id="hint-{{ f.name }}">{{ f.hint }}</small>
+    </label>
+    {% endif %}
+    {% endfor %}
+    <button class="rc-btn">{{ icon('search',17) }} Run report</button>
+  </form>
+  {% if filter_controls and filter_controls.keep %}
+  <form method="post" class="mh-line">
+    {{ hidden('keep_filters',filter_controls.keep) }}
+    <button class="rc-btn rc-ghost">{{ 'Replace kept filters' if filter_controls.review else 'Keep these filters' }}</button>
+    <small>Keep the filters used for these results in memory for up to 30 minutes. This closes the results. Unsaved edits are discarded.</small>
+  </form>
+  {% endif %}
+  {% if validated %}<p class="mh-tag" role="status">Statement validated. No result rows were returned. Choose Preview rows to run it.</p>{% endif %}
+  {% if invalid and not correction %}<p class="mh-warning" role="alert">{% if manual %}Check the listed columns, syntax and final row limit. Try a smaller query without comments or multiple statements.{% else %}Check your entries against the field hints and try again.{% endif %}</p>{% endif %}
+  {% if batch is defined %}
+    {% if agenda and agenda_row %}
+    <p class="mh-tag" role="status">Your agenda search matched document {{ agenda.document_id }}, version {{ agenda.version_number }} (ID {{ agenda.version_id }}).
+      <a href="#agenda-version-row">Review row {{ agenda_row }}</a></p>
+    {% elif agenda %}
+    <p class="mh-warning" role="alert">We could not confirm document {{ agenda.document_id }}, version {{ agenda.version_number }} (ID {{ agenda.version_id }}) in these rows.
+      <a href="{{ ui.link(section) }}/board_documents#board-text">Search inside agendas again</a> before treating any file as a match.</p>
+    {% endif %}
+    {% if capture_comparison is defined and capture_comparison is not none %}
+    <section class="mh-panel rc-section" aria-label="Saved capture comparison">
+      <h2>Saved capture comparison</h2>
+      {% for number, same_time, same_hash in capture_comparison %}
+      <p><strong>{{ 'Same recorded capture' if same_time and same_hash else 'Capture differs' }} · Row {{ number }}</strong></p>
+      <p>Provider, API and platform item match. Capture time {{ 'matches' if same_time else 'differs' }}. Recorded checksum {{ 'matches' if same_hash else 'differs' }}.</p>
+      {% else %}
+      <p>No matching item in the displayed rows. The item may fall outside the newest 100 matches or the 25 displayed results. Check the original source and the account filter.</p>
+      {% endfor %}
+      <p class="rc-quiet">Later captures can replace an item. The comparison leaves saved evidence unchanged and cannot verify anyone’s identity.</p>
+    </section>
+    {% endif %}
+    {% if parent_check %}
+    <section class="mh-panel rc-section" aria-label="Parent record comparison">
+      {% if section in ('legiview', 'edscanner') %}
+      <h2>{{ parent_check[0] }}</h2>
+      {% if parent_check[1] %}<p>Displayed rows with the same public keys · {{ parent_check[1]|join(', ') }}</p>
+      {% else %}<p>These keys do not appear in the displayed rows. Check the version and release before relying on any replacement.{% if batch.partial %} {{ 'Check the source archive for further results.' if section == 'edscanner' else 'Review the complete export.' }}{% endif %}</p>{% endif %}
+      <p class="rc-quiet">Compare observed dates. The current version can differ from the one saved. Checksum comparisons here use the recorded values only.</p>
+      {% elif section == 'cfor' %}
+      <h2>{{ parent_check[0] }}</h2>
+      {% if parent_check[1] %}<p>Displayed rows with the same public keys · {{ parent_check[1]|join(', ') }}</p>
+      {% else %}<p>These keys do not appear in the displayed rows.{% if batch.partial %} Check the complete export before drawing a conclusion.{% endif %}</p>{% endif %}
+      <p class="rc-quiet">{% if spec.key == 'committee_statement_history' %}Only the committee and effective day were compared. Check the name, time and role.{% else %}Check the recorded parties, roles, dates and amounts. Matching identifiers alone cannot confirm identity or unchanged evidence.{% endif %}</p>
+      {% else %}
+      <h2>{{ 'Report' if spec.key.startswith('olms_') else 'Filing' }} {{ parent_check[0] }}</h2>
+      {% if parent_check[1] %}<p>Rows with this ID in the displayed results · {{ parent_check[1]|join(', ') }}</p>
+      {% else %}<p>This ID does not appear in the displayed rows.{% if batch.partial %} Check the complete CSV before drawing a conclusion.{% endif %}</p>{% endif %}
+      <p class="rc-quiet">This checks the parent ID only. Compare the reported party, period, amounts and source version before treating a row as the same evidence.</p>
+      {% endif %}
+    </section>
+    {% endif %}
+    {% if linked_download %}<p class="rc-quiet">Linked downloads expire with the original 60-second handoff. Rerun separately for a fresh export.</p>{% endif %}
+    {{ results(batch, ticket, follow, shortcuts=shortcuts) }}
+    {% if method_link %}{{ collections() }}{% endif %}
+  {% endif %}
+  {% if education_links %}{{ school_work() }}{% endif %}
+  {{ specialist_work() }}
+{% endif %}
+{% endcall %}
+</body>
+</html>

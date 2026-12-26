@@ -1,0 +1,41 @@
+<section class="mh-panel rc-section mh-sheet" data-education-status aria-labelledby="mh-school-status">
+  <h2 id="mh-school-status">Education publication</h2>
+  {% if not publication_status %}
+  <p class="mh-warning" role="status">Publication status is unavailable. Keep using the selected reports and check with the operator before relying on recent changes.</p>
+  {% else %}
+  {% set update = publication_status %}
+  {% if update.stale %}<p class="mh-warning" role="status">This check is over five minutes old. The source may have changed.</p>{% endif %}
+  <p><strong>{{ {'checking':'Waiting for a stable source', 'busy':'Source in use', 'unchanged':'Publication matches', 'changed':'Changes need review'}[update.status] }}</strong> · Checked {{ update.checked }}</p>
+  {% if update.status in ('checking','busy') %}
+  <p>The Console waits for the shared database to settle before comparing it. No new records have been selected by this check.</p>
+  {% elif update.status == 'unchanged' %}
+  <p>The screened records matched the selected release when compared {{ update.compared }}. This check cannot establish whether the districts posted newer material.</p>
+  {% else %}
+  <p>The latest screened copy differs from the selected publication. Compared {{ update.compared }}. An operator must review the changes before publishing them. Equal totals can hide replacements or corrections.</p>
+  <div class="mh-delta" tabindex="0" role="region" aria-label="Proposed Education changes">
+    <table>
+      <caption>Records in each screened table</caption>
+      <thead><tr><th scope="col">Records</th><th scope="col">Selected</th><th scope="col">Proposed</th><th scope="col">Added</th><th scope="col">Removed</th><th scope="col">Revised</th></tr></thead>
+      <tbody>
+      {% for key, label in [('districts','Districts'), ('board_sources','Board sources'), ('board_meetings','Meetings'),
+          ('board_agenda_items','Agenda items'), ('board_documents','Board documents'), ('board_meeting_versions','Meeting versions'),
+          ('board_document_versions','File versions'), ('district_contract_packages','Agreement packages'), ('district_contract_documents','Agreement documents')] %}
+      {% set row = update.delta.tables[key] %}
+      <tr><th scope="row">{{ label }}</th>
+        {% for k in ('before','after','inserted','removed','revised') %}<td>{{ row[k] }}</td>{% endfor %}
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p>Agreement packages, selected → proposed</p>
+  <dl class="mh-facts">
+    {% for k, label in [('unreviewed','Unreviewed'), ('needs_review','Needs review'), ('verified','Verified')] %}
+    <div><dt>{{ label }}</dt><dd>{{ update.delta.review_status.before[k] }} → {{ update.delta.review_status.after[k] }}</dd></div>
+    {% endfor %}
+  </dl>
+  <p class="rc-quiet">Review removals and changed eligibility first. A revision can include a timestamp change. A different publication with no row changes can reflect a change in how the database was built.</p>
+  {% endif %}
+  <p class="rc-quiet">The comparison excludes private workspaces and rejected agreement packages. File delivery and text search have separate approvals.</p>
+  {% endif %}
+</section>

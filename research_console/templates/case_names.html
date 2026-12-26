@@ -1,0 +1,70 @@
+{% macro name_card(row, reference=false) %}
+{% set person = row.citation %}
+<section class="name-card{{ ' name-reference' if reference else '' }}" aria-labelledby="name-label-{{ person.number }}">
+  <div class="name-line">
+    <a href="#citation-{{ person.number }}">{{ 'Starting citation' if reference else 'Citation' }} {{ person.number }}</a>
+    <span class="decision {{ person.decision }}">{{ person.decision|capitalize }}</span>
+  </div>
+  <h3 id="name-label-{{ person.number }}"><bdi>{{ person.name }}</bdi></h3>
+  {% if not reference %}<p class="name-reason">{{ row.reason }}</p>{% endif %}
+  <p class="name-source">{{ person.source }} · <bdi>{{ person.role|capitalize }}</bdi></p>
+  <dl>
+    <div><dt>Reported place</dt><dd><bdi>{{ row.location or 'Not reported' }}</bdi></dd></div>
+    <div><dt>Organization or file</dt><dd><bdi>{{ row.counterparty or 'Not reported' }}</bdi></dd></div>
+    <div><dt><bdi>{{ row.date_kind }}</bdi></dt><dd><bdi>{{ row.date or 'Not reported' }}</bdi></dd></div>
+    <div><dt>Status</dt><dd><bdi>{{ person.status }}</bdi> · <bdi>{{ row.release }}</bdi></dd></div>
+  </dl>
+  {% for caution in row.warnings %}<p class="name-caution">{{ caution }}</p>{% endfor %}
+  {% if row.related %}
+  <p class="name-links">See also
+    {% for number in row.related %}<a href="#citation-{{ number }}">Citation {{ number }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
+  </p>
+  {% endif %}
+  {% if not reference %}
+  <form method="post" action="{{ url_for('finance') }}#comparison">
+    {{ fields('compare') }}
+    <input type="hidden" name="left" value="{{ names.anchor.citation.ref }}">
+    <input type="hidden" name="right" value="{{ person.ref }}">
+    <button>Compare {{ names.anchor.citation.number }} and {{ person.number }} in detail {{ icon('next') }}</button>
+  </form>
+  {% endif %}
+</section>
+{% endmacro %}
+
+<details class="case-names" id="case-names" tabindex="-1"{% if names %} open{% endif %}>
+  <summary>Review names across this case</summary>
+  <p class="hint">Choose one citation and check the others against it. A shared name or place cannot establish identity. These comparisons leave reviews unchanged.</p>
+  <form class="name-choose" method="post" action="{{ url_for('finance') }}#case-names" autocomplete="off">
+    {{ fields('review_names') }}
+    <label>Starting citation
+      <select name="anchor" required>{% for opt in case_view.choices %}
+        <option value="{{ opt.ref }}"{% if names and names.anchor.citation.ref == opt.ref %} selected{% endif %}>{{ opt.label }}</option>
+      {% endfor %}</select>
+    </label>
+    <label>Other citations
+      <select name="name_decision">
+        <option value="">All decisions</option>
+        {% for value,label in decisions %}<option value="{{ value }}"{% if names and names.decision == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <button class="primary">Check names</button>
+  </form>
+  {% if names %}
+  <div class="name-line name-status">
+    <strong role="status">{{ names.rows|length }} of {{ names.total }} other {{ 'citation' if names.total == 1 else 'citations' }}</strong>
+    <form method="post" action="{{ url_for('finance') }}#case-names">
+      {{ fields('end_names') }}
+      <button class="text-button">End name review</button>
+    </form>
+  </div>
+  {{ name_card(names.anchor, true) }}
+  {% if names.rows %}
+  <p class="hint">Results follow citation order. Open a citation to check the original details or choose <strong>Review match</strong>. Review decisions apply to that citation alone.</p>
+  <div class="name-grid">
+    {% for row in names.rows %}{{ name_card(row) }}{% endfor %}
+  </div>
+  {% else %}
+  <p class="hint">No other citations have this decision. Choose a different filter to see more.</p>
+  {% endif %}
+  {% endif %}
+</details>

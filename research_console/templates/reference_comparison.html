@@ -1,0 +1,22 @@
+{% if reference_groups %}
+<section class="reference-comparison" aria-labelledby="ref-comparison-title">
+  <h3 id="ref-comparison-title">References to compare</h3>
+  <p class="hint guide">These clues come from this case alone. They cannot establish authorship, identity or the order of events.</p>
+  <ul>
+  {% for group in reference_groups %}
+    <li>
+      {% if group.kind == 'digest' %}
+      <strong>Same file checksum across sources</strong>
+      <p>Compare the source and observation date of each copy. Matching files may repeat one account.</p>
+      {% else %}
+      <strong>Same source record{% if group.changed %} · Different recorded checksums{% endif %}</strong>
+      <p>Check what each version covers before treating these as separate events.</p>
+      {% endif %}
+      <p>{% for n in group.numbers %}
+        {% if jump_to_references|default(false) %}<a href="#reference-{{ n }}">Reference {{ n }}</a>{% else %}Reference {{ n }}{% endif %}{% if not loop.last %} · {% endif %}
+      {% endfor %}</p>
+    </li>
+  {% endfor %}
+  </ul>
+</section>
+{% endif %}

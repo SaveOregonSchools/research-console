@@ -1,0 +1,92 @@
+{% macro citation(r) %}
+<div class="kicker">{{ ref_access.labels[r.source] }}</div>
+<h4>{{ r.title }}</h4>
+<p>{{ r.locator }}</p>
+<p>{{ r.version }}</p>
+{% if r.observed %}<p>Source or observation date · {{ r.observed }}</p>{% endif %}
+{% if r.detail %}<p class="hint">{{ r.detail }}</p>{% endif %}
+{% if r.digest %}<details><summary>{{ 'Summary SHA-256' if r.source in ('irs990','cfor') else 'SHA-256' }}</summary><code>{{ r.digest }}</code></details>{% endif %}
+{% endmacro %}
+<section class="case-refs" id="case-references" aria-label="Source references">
+  {% if follow_result %}
+  {% set selected = follow_result.item %}
+  <div class="rx-check" id="saved-report">
+    <h3>{{ selected.caption }} in {{ case.title }}</h3>
+    <p><a href="#{{ selected.anchor }}">{{ selected.title }}</a> · {{ selected.label }}</p>
+    {% if follow_result.others %}
+    <form method="post" action="{{ url_for('finance') }}#case-explorer" class="rx-tools">
+      {{ fields('pair') }}
+      <input type="hidden" name="left" value="{{ selected.slot }}">
+      <label>Compare with saved evidence
+        <select name="right" required>
+          <option value="" disabled selected>Select another record</option>
+          {% for other in follow_result.others %}<option value="{{ other.slot }}">{{ other.option }}</option>{% endfor %}
+        </select>
+      </label>
+      <button>Review relationship</button>
+    </form>
+    {% else %}<p class="hint">Save another record to this case to compare them and review the relationship.</p>{% endif %}
+  </div>
+  {% endif %}
+  {% if preview %}
+  <div class="ref-preview">
+    <h3>Review before saving to {{ case.title }}</h3>
+    {{ citation(preview.item) }}
+    <p class="hint">Confirm within 60 seconds, before any source code expires. This case will require current access to every cited source, including this one.</p>
+    <form method="post" action="{{ url_for('finance') }}#case-references" autocomplete="off">
+      {{ fields(none) }}
+      <input type="hidden" name="receipt" value="{{ preview.receipt }}">
+      <button class="primary" name="action" value="save_reference">{{ icon('save') }} Save reference</button>
+      <button name="action" value="cancel_reference">Cancel</button>
+    </form>
+  </div>
+  {% endif %}
+  {% if ref_access.panels or ref_access.documents %}
+  <details class="ref-add"{% if reference_error %} open{% endif %}>
+    <summary>Add evidence from another source</summary>
+    {% if reference_error %}<p role="alert">{{ reference_error }}</p>{% endif %}
+    <p>Save a historical citation and its source version. No original document is stored. Losing access to a cited source hides the entire case until access returns.</p>
+    {% if ref_access.panels %}
+    <form method="post" action="{{ url_for('finance') }}#case-references" autocomplete="off">
+      {{ fields('review_reference') }}
+      <label for="case-code">Private reference code</label>
+      <p class="hint" id="code-help">Use <strong>Copy case reference</strong> on a supported record in {{ ref_access.panels|join(', ') }}. Paste the whole code within five minutes. It contains private citation details. Keep it private and clear it from your clipboard.</p>
+      <input id="case-code" aria-describedby="code-help" name="reference" maxlength="4300" required spellcheck="false" placeholder="RC1.…">
+      <button>Review reference</button>
+    </form>
+    {% endif %}
+    {% if ref_access.documents %}
+    <form method="post" action="{{ url_for('finance') }}#case-references" autocomplete="off">
+      {{ fields('review_document') }}
+      <label>Document collection<select name="collection">{% for app, label in ref_access.documents.items() %}<option value="{{ app }}">{{ label }}</option>{% endfor %}</select></label>
+      <label for="case-doc">File link or document ID</label>
+      <p class="hint" id="doc-help">Copy the file link from this collection or paste its ID. The server checks the complete file twice, up to 16 MiB, and saves its identifier, version and checksum.</p>
+      <input id="case-doc" aria-describedby="doc-help" name="document" maxlength="399" required spellcheck="false" placeholder="00000000.00000000">
+      <button>Review document</button>
+    </form>
+    {% endif %}
+  </details>
+  {% endif %}
+  {% if case.references %}
+    {% if ui %}{% from 'unified/frame.html' import new_tab %}{% endif %}
+    <h3>Saved references · {{ case.reference_count }}</h3>
+    <p class="hint">These describe what was observed at the time. They do not confirm an identity or guarantee that a source remains unchanged.</p>
+    {% with jump_to_references=true %}{% include 'reference_comparison.html' %}{% endwith %}
+    {% for r in case.references %}
+    <article id="reference-{{ loop.index }}" tabindex="-1">
+      <p class="hint">Reference {{ loop.index }}</p>
+      {{ citation(r) }}
+      <p class="hint">Saved {{ timestamp(r.saved_at) }}</p>
+      {% set tool = ui.reference_tool(r.source, r.locator) if ui else none %}
+      {% if tool %}
+      <details class="ref-source">
+        <summary>Check the source</summary>
+        <p>{{ tool[2] }}</p>
+        <a href="{{ tool[0] }}" {{ new_tab(ui) }}>{{ tool[1] }}{% if ui.access.new_tabs and not ui.preview %} · Opens in a new tab{% endif %}</a>
+        <p class="hint">Opens the source tool without sending case details. No search runs automatically.</p>
+      </details>
+      {% endif %}
+    </article>
+    {% endfor %}
+  {% endif %}
+</section>

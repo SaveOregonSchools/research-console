@@ -1,0 +1,64 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import badge, recordlink, attribution with context %}
+{% block title %}Private case{% endblock %}
+{% block content %}
+<div class="row"><a href="{{ url_for('cases') }}">{{ icon('back') }} My cases</a>
+{% if return_link %}<a href="{{ return_link }}">Return to results {{ icon('arrow') }}</a>{% endif %}</div>
+<div class="intro compact spaced">
+  <div class="eyebrow">{{ 'Saved revision' if historical else 'Private case' }} · Revision {{ case.revision }}</div>
+  <h1>{{ case.title }}</h1>
+  <p>{{ case.citations|length }} saved citation{{ '' if case.citations|length==1 else 's' }} · {{ case.saved_at|stamp }}</p>
+  <div class="actions">
+  {% if historical %}<a class="button" href="{{ url_for('case_detail',case_id=case.case_id) }}">Open latest revision</a>
+  {% elif 'cfor' in directory and case.citations|selectattr('record.source','eq','cfor')|list %}
+  <a class="button" href="{{ url_for('comparison',case_id=case.case_id) }}">Compare release B {{ icon('arrow') }}</a>
+  {% endif %}
+  <a class="button" href="#export">Export evidence</a>
+  </div>
+</div>
+{{ attribution(totals, case.citations[0].record.name, supports) }}
+{% if missing %}<p class="alert">An original version is unavailable. The saved citation remains visible.</p>{% endif %}
+<section class="panel group">
+  <div class="row"><h2>Saved evidence</h2>{% if not historical %}<a href="{{ url_for('home') }}">Find another record {{ icon('arrow') }}</a>{% endif %}</div>
+  {% for cite in case.citations %}
+    {% set rec = cite.record %}
+    {% set current = review.decision(case,loop.index) %}
+    {% set status = current.status if current else 'unresolved' %}
+    <article class="hit" id="cite-{{ loop.index }}">
+      <div class="row"><span>{{ badge(rec.source) }} &nbsp; <span class="muted">#{{ loop.index }} · Release {{ rec.release }} · {{ rec.key }}</span></span>
+        {% if not review.eligible(case,loop.index) %}<span class="state">Historical</span>
+        {% elif loop.first %}<span class="state">Starting record</span>
+        {% else %}<span class="state {{ status }}">{{ status|capitalize }}</span>{% endif %}</div>
+      <div class="row"><h3>{{ rec.name }}</h3>{% if rec.amount_cents is not none %}<strong>{{ rec.amount_cents|money }}</strong>{% endif %}</div>
+      <p>{{ rec.role|capitalize }} · {{ rec.counterparty }} · {{ rec.date_kind }} {{ rec.date }}</p>
+      <p class="hint">{{ rec.locator }}</p>
+      {% if cite.note %}<p class="note">{{ cite.note }}</p>{% endif %}
+      {% if loop.index in missing %}<p class="alert">Original {{ rec.key }} in release {{ rec.release }} unavailable</p>{% endif %}
+      <div class="actions">
+        <a href="{{ url_for('citation',case_id=case.case_id,revision=case.revision,index=loop.index) }}">
+          {{ 'View citation' if loop.first or historical or not review.eligible(case,loop.index) else 'Review match' }} #{{ loop.index }} {{ icon('arrow') }}
+        </a>
+        {% if loop.index not in missing %}<a class="subtle" href="{{ recordlink(rec) }}">Open record {{ rec.key }}</a>{% endif %}
+      </div>
+    </article>
+  {% endfor %}
+</section>
+<section class="spaced cards">
+  <div class="panel">
+    <h2>Revision history</h2>
+    <p class="hint">Open any saved revision to reproduce its decisions and totals.</p>
+    <div class="actions">
+    {% for n in range(case.revision,0,-1) %}
+      <a class="revision" href="{{ url_for('saved_revision',case_id=case.case_id,revision=n) }}">R{{ n }}</a>
+    {% endfor %}
+    </div>
+  </div>
+  <form class="panel" id="export" method="post" action="{{ url_for('download',case_id=case.case_id,revision=case.revision) }}">
+    {{ csrf() }}<input type="hidden" name="proof" value="{{ export_proof }}">
+    <h2>Export evidence</h2>
+    <p class="hint">All citations and decisions from revision {{ case.revision }}. Downloaded copies stay on your device.</p>
+    <label class="actions"><input type="checkbox" name="notes" value="yes"> Include evidence notes</label>
+    <div class="actions"><button name="format" value="csv">Register · CSV</button><button name="format" value="json">Brief &amp; register · JSON</button></div>
+  </form>
+</section>
+{% endblock %}

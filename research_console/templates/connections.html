@@ -1,0 +1,150 @@
+{% macro filter_by(field,label,choices) %}
+<label>{{ label }}
+  <select name="{{ field }}">
+    <option value="">All</option>
+    {% for value, text in choices %}<option value="{{ value }}"{% if flow_filters[field]==value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+  </select>
+</label>
+{% endmacro %}
+{% macro jump(row) -%}
+<a href="#citation-{{ row.citation.number }}">Citation {{ row.citation.number }}</a>
+{%- endmacro %}
+{% macro decision(row) -%}
+<span class="decision {{ row.citation.decision }}">{{ row.citation.decision|capitalize }}</span>
+{%- endmacro %}
+<section id="connections" tabindex="-1" aria-labelledby="connections-heading">
+  <div class="kicker">Private case · <bdi>{{ case.title }}</bdi></div>
+  <h2 id="connections-heading">Reported connections</h2>
+  <p class="hint">Each line describes one filing. Matching names alone cannot establish identity or show that money moved between filings.</p>
+  {% if flow.options.sources %}
+  <form id="connection-filters" method="post" action="{{ url_for('finance') }}#connections" autocomplete="off">
+    {{ fields('connections') }}
+    {{ filter_by('source','Source',flow.options.sources) }}
+    {{ filter_by('role','Role',flow.options.roles) }}
+    {{ filter_by('decision','Identity review',flow.options.decisions) }}
+  </form>
+  <div class="actions flow-actions">
+    <button class="primary" type="submit" form="connection-filters">Apply filters</button>
+    <form method="post" action="{{ url_for('finance') }}#connections">
+      {{ fields('connections') }}
+      {% for key in ('source','role','decision') %}<input type="hidden" name="{{ key }}" value="">{% endfor %}
+      <button>Clear filters</button>
+    </form>
+  </div>
+  {% endif %}
+  <div class="flow-count"><strong>{{ flow.rows|length }} of {{ count(case.count) }}</strong>
+    <details>
+      <summary>What’s included</summary>
+      <p>Filing groups use the source, release and exact identifier. Each filing and statement can name a party separately. A review decision applies only to that citation.</p>
+      <p>Separate releases can show different versions of one campaign transaction. Check the filer and original transaction ID before counting payments.</p>
+      <p>Only supported record types with usable identifiers and current status in their saved release appear here. Excluded matches and conflicting versions stay in the case history. Source data may have changed since capture.</p>
+      <a href="#chronology">Full case chronology</a>
+    </details>
+  </div>
+  {% if flow.rows %}
+  <fieldset class="flow-views">
+    <legend class="sr">Group reported connections</legend>
+    {% for id,label in (('filers','By filer'),('names','By name'),('dates','By date'),('table','Table')) %}
+    <input id="flow-{{ id }}" class="sr" type="radio" name="flow-view" value="{{ id }}"{% if loop.first %} checked{% endif %}>
+    <label for="flow-{{ id }}">{{ label }}</label>
+    {% endfor %}
+    <div class="flow-map">
+      {% for group in flow.groups %}
+      <section class="flow-hub">
+        <div class="flow-filer">
+          {{ badge(group.source_id) }}
+          <h3><bdi>{{ group.name or (group.id_label ~ ' ' ~ group.identifier) }}</bdi></h3>
+          {% if group.name %}<span>{{ group.id_label }} <bdi>{{ group.identifier }}</bdi></span>{% endif %}
+          <span>Release <bdi>{{ group.release }}</bdi></span>
+        </div>
+        <ol>
+          {% for row in group.rows %}
+          <li class="flow-row">
+            <div class="flow-role {{ row.direction }}">
+              <span aria-hidden="true">{{ {'in':'←','out':'→','context':'·'}[row.direction] }}</span>
+              {% if not group.name %}<bdi>{{ row.filer }}</bdi> · {% endif %}<bdi>{{ row.verb }}</bdi>
+            </div>
+            <h4><bdi>{{ row.label }}</bdi></h4>
+            {% if row.amount %}<div class="flow-amount">{{ row.amount }} <small>{{ row.basis }}</small></div>{% endif %}
+            <p>{{ row.date_kind }} · <bdi>{{ row.when }}</bdi></p>
+            {% if row.note %}<p class="hint"><bdi>{{ row.note }}</bdi></p>{% endif %}
+            <p class="hint"><bdi>{{ row.reference }}</bdi></p>
+            <div class="actions">{{ jump(row) }}{{ decision(row) }}</div>
+          </li>
+          {% endfor %}
+        </ol>
+      </section>
+      {% endfor %}
+    </div>
+    <div class="flow-names">
+      <p class="hint"><strong>The same spelling does not establish identity.</strong>
+        Exact names in the filtered citations appear together. Different releases can describe the same event.</p>
+      {% for spelling in flow.spellings %}
+      <section class="flow-name">
+        <div class="name-heading">
+          <h3><bdi>{{ spelling.name }}</bdi></h3>
+          {% if spelling.across_sources %}<span class="name-scope across">Across sources</span>
+          {% elif spelling.rows|length > 1 %}<span class="name-scope repeated">Repeated in one source</span>
+          {% else %}<span class="name-scope">One citation</span>{% endif %}
+        </div>
+        {% set mixed_kinds = spelling.mixed_kinds %}
+        {% if mixed_kinds %}<p class="name-warning">Party types differ for this spelling. Check each citation.</p>{% endif %}
+        <ol>
+          {% for row in spelling.rows %}
+          <li class="name-row">
+            <div>
+              {{ badge(row.source_id) }}
+              <h4><bdi>{{ row.filer }}</bdi></h4>
+              <p>{{ row.id_label }} <bdi>{{ row.identifier }}</bdi></p>
+              <p class="hint">Release <bdi>{{ row.release }}</bdi></p>
+            </div>
+            <div>
+              <div class="flow-role {{ row.direction }}">
+                <bdi>{{ row.citation.role|capitalize }}</bdi> · {{ {'in':'To filer','out':'From filer','context':'Context only'}[row.direction] }}
+              </div>
+              {% if mixed_kinds %}<p>Party type · <bdi>{{ row.kind or 'Unknown' }}</bdi></p>{% endif %}
+              <p>{{ row.date_kind }} · <bdi>{{ row.when }}</bdi></p>
+              {% if row.amount %}<p class="flow-amount">{{ row.amount }} <small>{{ row.basis }}</small></p>{% endif %}
+              {% if row.note %}<p class="hint"><bdi>{{ row.note }}</bdi></p>{% endif %}
+              <p class="hint"><bdi>{{ row.reference }}</bdi></p>
+              <div class="actions">{{ jump(row) }}{{ decision(row) }}</div>
+            </div>
+          </li>
+          {% endfor %}
+        </ol>
+      </section>
+      {% endfor %}
+    </div>
+    <div class="flow-timeline">
+      <p class="hint">One citation may contain several dates. Same-day events follow citation order.</p>
+      {{ events('Dated events',flow.timeline) }}
+      {{ events('Year only',flow.years) }}
+      {{ events('Missing or uncertain dates',flow.undated) }}
+    </div>
+    <div class="flow-table">
+      <table>
+        <caption class="sr">Filtered connections in citation order</caption>
+        <thead><tr><th scope="col">Filer</th><th scope="col">Reported role</th><th scope="col">Filed details</th></tr></thead>
+        <tbody>
+        {% for row in flow.rows %}
+          <tr>
+            <th scope="row"><bdi>{{ row.filer }}</bdi><small>{{ row.id_label }} <bdi>{{ row.identifier }}</bdi></small><small>{{ row.citation.source }} · <bdi>{{ row.release }}</bdi></small></th>
+            <td><bdi>{{ row.verb }}</bdi><strong><bdi>{{ row.label }}</bdi></strong>
+              {% if row.amount %}{{ row.amount }} <small>{{ row.basis }}</small>{% endif %}
+              {% if row.note %}<small><bdi>{{ row.note }}</bdi></small>{% endif %}
+            </td>
+            <td>{{ row.date_kind }} · <bdi>{{ row.when }}</bdi><small><bdi>{{ row.reference }}</bdi></small>
+              <div class="actions">{{ jump(row) }}{{ decision(row) }}</div>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </fieldset>
+  {% elif flow.options.sources %}
+  <p class="notice">No connections match these filters. Clear filters to see all eligible citations.</p>
+  {% else %}
+  <p class="notice">No saved citations qualify for this view. You can still review every citation below.</p>
+  {% endif %}
+</section>

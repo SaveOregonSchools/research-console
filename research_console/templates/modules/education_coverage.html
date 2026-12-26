@@ -1,0 +1,44 @@
+{% if education_coverage %}
+<details class="mh-brief" data-education-coverage>
+  <summary>Collection coverage · Districts with meeting records · {{ education_coverage|selectattr('meetings')|list|length }} of {{ education_coverage|length }} shown</summary>
+  <p>Counts cover the published records for each district shown. Gaps can reflect incomplete collection or a newer source update. A listed meeting or agenda does not establish what happened.</p>
+  <p class="rc-quiet">Use the district row below to open Board sources, Board meetings or Labor agreements. Check the source archive for newer material.</p>
+  {% if education_links and education_links.discover %}
+  <p class="mh-key">Before planning another collection, compare the districts with existing runs and schedules. Review inactive sources before syncing meetings.</p>
+  {% endif %}
+  {% for district in education_coverage %}
+  <article data-coverage-district="{{ district.district_id }}">
+    <h3><bdi>{{ district.name or 'Unnamed district' }}</bdi> · District {{ district.district_id }}</h3>
+    {% if district.sources or district.agreements %}
+    <dl class="mh-brief-main">
+      <div><dt>Board sources</dt> <dd>{{ district.active }} active of {{ district.sources }}</dd></div>
+      <div><dt>Meetings</dt> <dd>{{ district.meetings }}</dd></div>
+      <div><dt>Agenda items</dt> <dd>{{ district.agenda }}</dd></div>
+      <div><dt>Documents</dt> <dd>{{ district.documents }}</dd></div>
+      <div><dt>File versions</dt> <dd>{{ district.versions }}</dd></div>
+      <div><dt>Recorded checksums</dt> <dd>{{ district.recorded }} of {{ district.versions }} versions</dd></div>
+      <div><dt>Missing text</dt> <dd>{{ district.missing_text }} of {{ district.versions }} versions</dd></div>
+      <div><dt>Labor documents</dt> <dd>{{ district.agreements }}</dd></div>
+    </dl>
+    {% if district.meetings %}
+    <p>Reported meeting dates · {% if district.dated %}<time>{{ district.first_date }}</time>{% if district.first_date != district.last_date %} to <time>{{ district.last_date }}</time>{% endif %}{% else %}Unknown{% endif %}{% if district.dated and district.dated < district.meetings %} · {{ district.meetings - district.dated }} without a usable date{% endif %}</p>
+    {% elif district.sources %}
+    <p>Check the last successful sync in Board sources.</p>
+    {% endif %}
+    {% if district.versions %}
+    <p class="rc-quiet">Check file availability in Document versions. A recorded checksum alone cannot confirm availability.{% if district.missing_text %} Some versions lack a successful text extraction. Inspect the files for material that text searches may miss.{% endif %}</p>
+    {% elif district.documents %}
+    <p class="rc-quiet">No archived versions are listed. Check the source for attachments.</p>
+    {% endif %}
+    {% if district.needs_review %}
+    <p class="rc-quiet">Labor documents in packages awaiting verification · {{ district.needs_review }}. Check the bargaining unit and agreement dates.</p>
+    {% endif %}
+    {% else %}
+    <p class="rc-quiet">No board sources or labor documents in this publication.</p>
+    {% endif %}
+  </article>
+  {% endfor %}
+</details>
+{% else %}
+<p class="mh-warning">Collection counts are unavailable. Check the individual board and labor reports.</p>
+{% endif %}

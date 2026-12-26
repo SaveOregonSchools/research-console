@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block title %}Review decision{% endblock %}
+{% block content %}
+<div class="intro compact"><div class="eyebrow">Preview · {{ case.title }} · Revision {{ case.revision }}</div>
+  <h1>{{ 'Adopt correction' if operation=='adopt' else 'Review decision' }}</h1>
+  <p>Check the effect on verified totals before saving.</p>
+</div>
+<section class="panel">
+  <div class="row"><h2>{{ record.name }} · {{ record.key }}</h2><span class="state {{ decision.status }}">{{ decision.status|capitalize }}</span></div>
+  <p>{{ record.role|capitalize }} · {{ record.date }} · {{ record.counterparty }}</p>
+  {% if decision.evidence_text %}<p class="note">{{ decision.evidence_text }}</p>{% endif %}
+  <p class="note">{{ decision.reason }}</p>
+  <div class="cards spaced">
+  {% for role,label in [('contributor','Contributed'),('payee','Payments received')] %}
+    <div><p class="muted">{{ label }} · USD</p>
+    <strong>{{ before[role]|money if before[role] is not none else 'Unattributed' }}
+      {{ icon('arrow') }} {{ after[role]|money if after[role] is not none else 'Unattributed' }}</strong></div>
+  {% endfor %}
+  </div>
+  <form method="post" class="actions" action="{{ url_for('apply_review',case_id=case.case_id,revision=case.revision,index=index,operation=operation) }}">
+    {{ csrf() }}<input type="hidden" name="proof" value="{{ proof }}"><input type="hidden" name="confirm" value="yes">
+    <input type="hidden" name="status" value="{{ decision.status }}"><input type="hidden" name="evidence" value="{{ decision.evidence }}">
+    <textarea hidden name="reason">{{ decision.reason }}</textarea>
+    <button class="primary">{{ 'Adopt and verify' if operation=='adopt' else 'Save decision' }}</button>
+    <a href="{{ url_for('case_detail',case_id=case.case_id) }}">Cancel</a>
+  </form>
+</section>
+{% endblock %}

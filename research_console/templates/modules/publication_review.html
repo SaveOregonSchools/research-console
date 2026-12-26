@@ -1,0 +1,61 @@
+{% set labels = {'irs990':'Nonprofits and unions', 'cfor':'Campaign finance',
+                 'legiview':'Legislature', 'edscanner':'Education'} %}
+{% set routes = {'irs990':'filings_by_eins', 'cfor':'transactions_search',
+                 'legiview':'sessions', 'edscanner':'districts'} %}
+<details class="mh-brief" data-publication-offer>
+  <summary>Compare data coverage across {{ publication_choices|length }} modules</summary>
+  <p>Review saved update and collection summaries for the sources you administer. This check cannot start a collection or publish data.</p>
+  <ul>{% for source in publication_choices %}<li>{{ labels[source] }}</li>{% endfor %}</ul>
+  <form method="post">
+    {{ hidden('check_publications', publication_ticket) }}
+    <button class="rc-btn">Check data coverage</button>
+    <p class="rc-quiet">Reopen this report after two minutes to request a fresh check.</p>
+  </form>
+</details>
+{% if publication_cards is defined %}
+<section class="mh-panel rc-section mh-sheet" data-publication-review aria-labelledby="coverage-title">
+  <h2 id="coverage-title">Data coverage</h2>
+  <p role="status">Checked {{ publication_cards|length }} modules. Each source has its own reporting period. A recent check can still describe old records.</p>
+  {% for source, card in publication_cards.items() %}
+  <details class="rc-section" data-publication-source="{{ source }}">
+    <summary>{{ labels[source] }} ·
+      {% if not card %}Check unavailable
+      {% elif source == 'irs990' %}
+        {% if 'unavailable' in (card.tax.status, card.labor.status) %}Incomplete summary
+        {% elif 'review' in (card.tax.status, card.labor.status) %}Review filing warnings
+        {% else %}Check filing periods{% endif %}
+      {% elif source == 'cfor' %}
+        {% if card.status == 'review' %}Review campaign records
+        {% elif card.dates.last_transaction %}Latest transaction {{ card.dates.last_transaction }}
+        {% else %}Transaction dates unverified{% endif %}
+        {% if 'corrections' in card.issues %} · Date corrections unverified
+        {% elif card.status == 'checked' and card.counts.unresolved %}
+          · {{ '{:,}'.format(card.counts.unresolved) }} unresolved transaction date{{ '' if card.counts.unresolved == 1 else 's' }}
+        {% endif %}
+        {% if card.comparison == 'unavailable' %} · Comparison unverified
+        {% elif card.comparison and card.comparison.latest.status == 'withheld' %} · Update held for review{% endif %}
+      {% elif card.stale %}Check over five minutes old
+      {% elif source == 'legiview' %}
+        {% if card.counts.interrupted or card.counts.paused %}Review interrupted or paused runs
+        {% elif card.counts.running or card.counts.queued %}Recorded active or queued work
+        {% elif card.counts.failed or card.counts.completed_with_errors %}Review historical errors
+        {% else %}Check run history{% endif %}
+      {% elif source == 'edscanner' %}
+        {{ {'checking':'Waiting for a stable source', 'busy':'Source in use', 'unchanged':'Screened records match',
+            'changed':'Publication changes need review'}[card.status] }}
+      {% endif %}
+    </summary>
+    {% if source == 'irs990' %}
+      {% with filing_health=card %}{% include 'modules/filing_status.html' %}{% endwith %}
+    {% elif source == 'cfor' %}
+      {% with campaign_health=card %}{% include 'modules/campaign_status.html' %}{% endwith %}
+    {% elif source == 'legiview' %}
+      {% with collection_status=card %}{% include 'modules/legislative_status.html' %}{% endwith %}
+    {% elif source == 'edscanner' %}
+      {% with publication_status=card %}{% include 'modules/education_status.html' %}{% endwith %}
+    {% endif %}
+    <p><a class="rc-inline" href="{{ ui.link(source) }}/{{ routes[source] }}#data-check">Open {{ labels[source] }} for a separate check {{ icon('right',14) }}</a></p>
+  </details>
+  {% endfor %}
+</section>
+{% endif %}

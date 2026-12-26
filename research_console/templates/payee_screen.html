@@ -1,0 +1,80 @@
+<section class="panel group" id="payee-screen" tabindex="-1" aria-labelledby="payee-title">
+  <div class="group-title">
+    <div class="kicker">Form 990 · Oregon campaign finance</div>
+    <h2 id="payee-title">Campaign payee leads</h2>
+    {% if active_year %}<p class="screen-note">Names from Form 990 tax year {{ active_year }}. Campaign payee searches cover all years.</p>{% endif %}
+    <p class="hint">These are name searches. A payment reported by a committee does not establish that the recipient is the contractor or that the two payments are connected.</p>
+    <dl class="screen-summary">
+      <div><dt>Contractors checked</dt><dd>{{ screening.screened }} of {{ screening.eligible }}</dd></div>
+      <div><dt>Names searched</dt><dd>{{ screening.queries }}</dd></div>
+      <div><dt>Distinct transactions</dt><dd>{{ screening.distinct_events }}</dd></div>
+    </dl>
+    {% if not screening.complete %}<p class="screen-note">Partial coverage.
+      {% if screening.deferred %}{{ screening.deferred }} contractor listing{{ 's' if screening.deferred != 1 else '' }} outside this check.{% endif %}
+      {% if screening.budget_exhausted %}The time limit stopped new searches.{% endif %}
+      {% if screening.truncated %}At least one name returned more than 25 payees.{% endif %}
+      {% if screening.more_irs %}More Form 990 results exist beyond this page.{% endif %}
+      {% if screening.excluded %}Some payee records were withheld.{% endif %}
+    </p>{% endif %}
+    {% if name_windows %}
+    <p class="hint">{% if screening.queries == 1 %}Checking name {{ screening.start + 1 }}{% else %}Checking names {{ screening.start + 1 }}–{{ screening.start + screening.queries }}{% endif %} of {{ screening.name_count }}. Counts apply only to this check. The same transaction can appear in other checks.</p>
+    <div class="actions">
+      {% for label,token in name_windows %}
+      <form method="post" action="{{ url_for('finance') }}#payee-screen">
+        {{ fields('payee_screen') }}
+        <input type="hidden" name="page_ref" value="{{ token }}">
+        <button{% if label == 'Check next names' %} class="primary"{% endif %}>{{ label }}</button>
+      </form>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <details class="screen-method">
+      <summary>Coverage and skipped records</summary>
+      <p>This page contains {{ screening.displayed }} Form 990 results. Each check uses up to three distinct eligible contractor names from canonical filings, in display order. Each search checks the first 25 campaign results using the payee name prefix across all years. A tax year cannot date an individual payment.</p>
+      <p>Only current, complete cash expenditures with usable references appear here. Distinct transactions count a filer and original transaction ID once, even if several searches found it. Check amendments and source details in the full results.</p>
+      <p>Repeated payee hits · {{ screening.duplicates }}<br>Pairs with a party type caution · {{ screening.ambiguous }}</p>
+      {% if screening.skipped or screening.excluded %}
+      <ul>
+        {% for reason,n in screening.skipped %}<li>Form 990 · {{ reason }} ({{ n }})</li>{% endfor %}
+        {% for reason,n in screening.excluded %}<li>Campaigns · {{ reason }} ({{ n }})</li>{% endfor %}
+      </ul>
+      {% endif %}
+      <p>Releases · Form 990 <bdi>{{ screening.irs_release }}</bdi> · Campaign finance <bdi>{{ screening.cfor_release }}</bdi></p>
+    </details>
+    <a href="#group-irs">Return to Form 990 results</a>
+  </div>
+  {% if not screening.eligible %}<p class="screen-empty">No contractors on this page qualify. Review the skipped records above.</p>{% endif %}
+  {% for item in screening.rows|sort(attribute='status', reverse=true) %}
+  <article class="screen-filing">
+    <div class="row">
+      <a href="#result-irs-{{ item.number }}">Filing <bdi>{{ item.filing }}</bdi></a>
+      <span class="hint">Tax year <bdi>{{ item.year }}</bdi></span>
+    </div>
+    <h3 dir="auto">{{ item.name }}</h3>
+    <p class="hint">Contractor reported by <bdi>{{ item.filer }}</bdi></p>
+    {% for lead in item.leads[:3] %}
+      {% set row = lead.record %}
+      <div class="screen-lead">
+        <div class="row"><strong dir="auto">{{ row.name }}</strong><span>{{ row.date }}</span></div>
+        <p>Payee reported by <bdi>{{ row.counterparty }}</bdi> · Filer {{ lead.filer_id }}</p>
+        <p class="hint">Original ID {{ lead.original_id }} · Effective ID {{ row.key }}</p>
+        <p class="hint">{{ lead.reason }}</p>
+        {% if lead.caution %}<p class="screen-note">{{ lead.caution }}</p>{% endif %}
+      </div>
+    {% else %}
+      {% if item.status == 'deferred' %}
+      <p class="screen-note">Not checked in this group. Run this name separately to review the payee records.</p>
+      {% else %}
+      <p class="screen-empty">No qualifying payee leads in the checked results. Try another spelling in Financial search.</p>
+      {% endif %}
+    {% endfor %}
+    {% if item.leads|length > 3 %}<p class="hint">Showing 3 of {{ item.leads|length }} distinct transactions found for this filing.</p>{% endif %}
+    {% if item.omitted %}<p class="hint">Repeated or omitted results for this name · {{ item.omitted }}</p>{% endif %}
+    {% if item.truncated %}<p class="hint">More payee results are available beyond the first 25.</p>{% endif %}
+    <form method="post" action="{{ url_for('finance') }}">
+      {{ fields('payee_results',record_ref(item.record)) }}
+      <button>Search these payees<span class="sr"> for {{ item.name }}</span> {{ icon('next') }}</button>
+    </form>
+  </article>
+  {% endfor %}
+</section>

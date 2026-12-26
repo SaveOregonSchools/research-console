@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import searchbox, badge, recordlink, case_list with context %}
+{% block content %}
+<div class="intro">
+  <div class="eyebrow">Investigator workspace</div>
+  {% if not directory %}
+  <h1>Welcome to Research Console</h1>
+  <p>No research sources are assigned to this account.</p>
+  {% else %}
+  <h1>Follow a lead</h1>
+  <p>Find people and businesses in filings, payments and committee records.</p>
+  {% endif %}
+</div>
+{% if directory %}
+{{ searchbox(query, selected) }}
+<section class="spaced">
+  <div class="sectiontitle"><h2>Start with a record</h2><a href="{{ url_for('directory') }}">Source coverage {{ icon('arrow') }}</a></div>
+  <div class="cards">
+    {% for rec in samples %}
+      {% set key = rec.source %}
+      <article class="panel example">
+        <div class="row">{{ badge(key) }}<span class="muted">2024 &nbsp; / &nbsp; {{ rec.key }}</span></div>
+        <h3>{{ rec.counterparty }}</h3><p>{{ rec.name }}</p>
+        <div class="row figure"><span>{{ 'Contractor · Consulting' if key=='irs' else 'Cash contribution · Amendment' }}</span><strong>{{ rec.amount_cents|money }}</strong></div>
+        <a href="{{ recordlink(rec) }}">Open {{ 'filing' if key=='irs' else 'transaction' }} {{ rec.key }} {{ icon('arrow') }}</a>
+      </article>
+    {% else %}<p>There are no example records available.</p>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% if recent %}<section class="spaced"><div class="sectiontitle"><h2>Recent cases</h2><a href="{{ url_for('cases') }}">My cases {{ icon('arrow') }}</a></div>{{ case_list(recent) }}</section>{% endif %}
+{% endblock %}

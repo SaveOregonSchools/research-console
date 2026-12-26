@@ -1,0 +1,67 @@
+{% from "unified/icons.html" import mark,icon %}
+{% macro go(ui,key,text,symbol,section) -%}
+<a class="rc-navlink" href="{{ ui.link(key) }}" data-section="{{ key }}" {% if section == key %}aria-current="page"{% endif %} title="{{ text }}">{{ icon(symbol,19) }}<span>{{ text }}</span></a>
+{%- endmacro %}
+{% macro new_tab(ui) -%}rel="noreferrer noopener"{% if ui.access.new_tabs and not ui.preview %} target="_blank"{% endif %}{%- endmacro %}
+{% macro frame(ui,section,title) -%}
+<a class="rc-skip" href="#rc-content">Skip to content</a>
+<div class="rc-frame" data-preview="{{ 1 if ui.preview else 0 }}">
+  <div class="rc-shade" data-menu-dismiss></div>
+  <aside class="rc-rail" id="rc-rail" aria-label="Research Console">
+    <a class="rc-wordmark" href="{{ ui.link('dashboard') }}" aria-label="Research Console home">{{ mark() }}<span>Research Console</span></a>
+    <button type="button" class="rc-close-rail" data-menu-dismiss aria-label="Close navigation">{{ icon('close',20) }}</button>
+    <nav class="rc-nav" aria-label="Main navigation">
+      <div class="rc-navgroup">
+        {{ go(ui,'dashboard','Dashboard','dashboard',section) }}
+        {% if ui.modules %}{{ go(ui,'tools','All tools','list',section) }}{% endif %}
+        {% if ui.combined is defined and ui.combined %}{{ go(ui,'combined','Search across sources','search',section) }}{% endif %}
+        {% if ui.module_cases is defined and ui.module_cases %}{{ go(ui,'module_cases','My cases','cases',section) }}{% endif %}
+        {% if ui.can_search %}
+          {{ go(ui,'finance','Financial search','search',section) }}
+          {{ go(ui,'cases','My cases','cases',section) }}
+          {{ go(ui,'saved','Saved searches','saved',section) }}
+        {% endif %}
+      </div>
+      {% if ui.modules %}
+      <div class="rc-navgroup">
+        <h2>Modules</h2>
+        {% for m in ui.cards %}{{ go(ui,m.app_id,ui.label(m),m.icon,section) }}{% endfor %}
+      </div>
+      {% endif %}
+      <div class="rc-navgroup rc-lower">
+        {% if ui.access.manager %}{{ go(ui,'admin','Administration','admin',section) }}{% endif %}
+        {{ go(ui,'guide','Research guide','help',section) }}
+      </div>
+    </nav>
+    <a href="{{ ui.link('account') }}" class="rc-account" title="Account settings">
+      <span class="rc-avatar" aria-hidden="true">{{ ui.initials }}</span>
+      <span class="rc-acctname"><strong>{{ ui.name }}</strong><small>{{ 'Administrator' if ui.access.manager else 'My account' }}</small></span>
+      {{ icon('next',16) }}
+    </a>
+  </aside>
+  <div class="rc-canvas">
+    <header class="rc-top">
+      <div class="rc-crumb">
+        <button class="rc-symbol" type="button" aria-expanded="true" aria-controls="rc-rail" aria-label="Toggle navigation" data-toggle-menu>{{ icon('panel') }}</button>
+        <a href="{{ ui.link('dashboard') }}" class="rc-root">Workspace</a>
+        {{ icon('next',14) }}<strong data-page-title>{{ title }}</strong>
+      </div>
+      <div class="rc-tasks">
+        {% if ui.preview %}<span class="rc-preview-tag">Preview</span>{% endif %}
+        {% if ui.modules %}<a class="rc-finder" aria-label="Find a tool" aria-keyshortcuts="/" data-section="tools" href="{{ ui.link('tools') }}">{{ icon('search',17) }}<span>Find a tool</span><kbd>/</kbd></a>{% endif %}
+        <details class="rc-user">
+          <summary title="Account menu" aria-label="Account menu">{{ icon('account',19) }}{{ icon('down',14) }}</summary>
+          <div class="rc-popup">
+            <strong>{{ ui.name }}</strong>
+            <a href="{{ ui.link('account') }}">{{ icon('account',18) }}My account</a>
+            <a href="{{ ui.link('security') }}{% if not ui.preview %}#two-factor{% endif %}" rel="noreferrer">{{ icon('lock',18) }}Manage 2FA</a>
+            {% if ui.access.manager %}<a href="{{ ui.link('admin') }}">{{ icon('admin',18) }}Administration</a>{% endif %}
+            <a href="{{ ui.link('signout') }}">{{ icon('logout',18) }}Sign out</a>
+          </div>
+        </details>
+      </div>
+    </header>
+    <main class="rc-page" id="rc-content" tabindex="-1">{{ caller() }}</main>
+  </div>
+</div>
+{%- endmacro %}

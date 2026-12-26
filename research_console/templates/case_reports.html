@@ -1,0 +1,79 @@
+{% macro related(i) %}
+{% set linked = explorer.reviewed_neighbors(i)|list %}
+{% if linked %}
+<details class="rx-related">
+  <summary>Direct reviews ({{ linked|length }})</summary>
+  {% for other,row in linked %}
+  <div class="rx-entry">
+    {{ item_link(other,other.caption) }} <strong dir="auto">{{ other.title }}</strong>
+    <p class="hint">{{ other.label }} · {{ other.role }} · {{ other.status }}</p>
+    {{ revision(row) }}{{ compare(i,other) }}
+  </div>
+  {% endfor %}
+</details>
+{% endif %}
+{% endmacro %}
+<section class="rx-block panel">
+  <h2>Case reports</h2>
+  <p>Review the evidence saved in this case by reporting ID and source release. Only unambiguous filed records with the required identifiers appear in financial groups. Check the full case for historical, excluded or incomplete records.</p>
+  <p class="hint">Specialist forms open without case data. Use the ID and dates shown here to check the source. Choosing a name search sends only the saved spelling as the search term to the selected reader. Current results can differ.</p>
+  <p class="hint">Direct reviews show your assessment of each pair, including disagreements. They do not establish identity. See Link evidence for exclusions and earlier reviews.</p>
+</section>
+{% for report in reports %}
+{% set g = report.group %}
+<section class="rx-block panel rx-report">
+  <div class="rx-source">{{ g.source }} · {{ g.release }}</div>
+  <h2>{{ g.name or 'Compare filer names' }}</h2>
+  <p><strong>{{ g.id_label }} {{ g.identifier }}</strong> · {{ report.events|length }} saved {{ 'record' if report.events|length==1 else 'records' }}</p>
+  {% for i,row in report.events %}
+  <article class="rx-entry">
+    <div class="row">{{ item_link(i,i.caption) }}<span class="hint">{{ row.reference }}</span></div>
+    <h3><bdi>{{ row.filer }}</bdi> {{ row.verb|lower }} <bdi>{{ row.label }}</bdi></h3>
+    {% if row.amount and row.direction!='context' %}<p><strong>{{ row.amount }}</strong> · {{ row.basis }}</p>{% endif %}
+    <p>{{ row.date_kind }} · {{ row.when or 'Unknown' }} · Identity {{ row.citation.decision }}</p>
+    {% if row.note %}<p class="hint">{{ row.note }}</p>{% endif %}
+    {{ related(i) }}
+    <div class="rx-tools">
+      {{ pivot(i) }}
+      {% set choices = leads.items()|selectattr('0.0','equalto',i.slot)|list %}
+      {% if choices %}
+      <form method="post" action="{{ url_for('finance') }}" class="rx-tools">
+        {{ fields('case_lead') }}<input type="hidden" name="slot" value="{{ i.slot }}">
+        <span>Search this name in</span>
+        {% for key,label in choices %}<button name="target" value="{{ key[1] }}">{{ label }}<span class="sr"> for {{ i.title }}</span></button>{% endfor %}
+      </form>
+      {% endif %}
+    </div>
+  </article>
+  {% endfor %}
+  <div class="rx-check">
+    <h3>Specialist reports</h3>
+    <p>{{ report.hint }}</p>
+    <div class="rx-tools">{% for url,title in report.links %}<a href="{{ url }}" {{ new_tab(ui) }}>{{ title }}</a>{% endfor %}</div>
+  </div>
+</section>
+{% else %}
+<p class="rx-block panel">No saved financial records qualify for a reporting group yet.</p>
+{% endfor %}
+{% if case.references %}
+<section class="rx-block panel rx-report">
+  <h2>Document and research records</h2>
+  {% if case.references|selectattr('source','in',('irs990','cfor'))|list %}
+  <p>Specialist entries describe a report as viewed. They may overlap with financial citations or include totals. Do not add them to individual payments.</p>
+  {% endif %}
+  <p class="hint">Observations can postdate an event. Check the source again before relying on a saved version. Opening a tool does not send the title, locator or case notes.</p>
+  {% for slot,i in explorer.active.items() if slot.startswith('R') %}
+  {% set tool = ui.reference_tool(i.source, i.locator) %}
+  <article class="rx-entry">
+    <div class="row">{{ item_link(i,i.caption) }}<span class="hint">{{ i.label }} · {{ i.role }}</span></div>
+    <h3 dir="auto">{{ i.title }}</h3>
+    <p>{{ i.clock }} · {{ i.when or 'Unknown' }}</p>
+    <p class="hint">{{ i.locator }} · {{ i.version }}</p>
+    {% if i.source in ('irs990','cfor') %}<p>{{ i.detail }}</p>{% endif %}
+    {{ related(i) }}
+    {% if tool %}<p>{{ tool[2] }}</p>{% endif %}
+    <div class="rx-tools">{{ pivot(i) }}{% if tool %}<a href="{{ tool[0] }}" {{ new_tab(ui) }}>{{ tool[1] }}</a>{% endif %}</div>
+  </article>
+  {% endfor %}
+</section>
+{% endif %}

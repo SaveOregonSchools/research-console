@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'none'; style-src 'sha256-{{ style_hash }}'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="format-detection" content="telephone=no,email=no,address=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Private case report · Research Console</title>
+  <style>{{ stylesheet|safe }}</style>
+</head>
+{% macro time(instant) -%}
+<time datetime="{{ instant.iso }}">{{ instant.label }}</time>
+{%- endmacro %}
+{% macro review(entry) -%}
+<div class="revision">
+  <div class="row">
+    <strong>{{ entry.decision|capitalize }}</strong>
+    {% if entry.kind is defined %}<span>{{ entry.kind }}</span>{% endif %}
+    <span>Revision {{ entry.version }}</span>
+    {{ time(entry.when) }}
+  </div>
+  {% if include_notes %}<p class="note" dir="auto">{{ entry.note }}</p>{% endif %}
+</div>
+{%- endmacro %}
+<body>
+<main>
+  <header>
+    <div class="row flag">
+      <span class="brand">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 40 40" fill="none">
+          <g stroke="currentColor" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M27.5 27.5 36 36"/><circle cx="17.5" cy="17.5" r="13.7"/>
+            <path d="m8.5 20 6-6 5 5 6.5-7" stroke-width="2.6"/>
+          </g>
+          <circle cx="25.7" cy="12.1" r="2.9" fill="currentColor"/>
+        </svg>
+        Research Console
+      </span>
+      <span class="label">Private case report</span>
+    </div>
+    <h1 dir="auto">{{ title }}</h1>
+    <p class="date">Generated {{ time(generated) }}</p>
+    <div class="row scope">
+      {% if references %}<strong>{{ references|length }} historical reference{{ '' if references|length == 1 else 's' }}</strong>{% endif %}
+      {% if relationships %}<strong>{{ relationships|length }} reviewed pair{{ '' if relationships|length == 1 else 's' }}</strong>{% endif %}
+      {% if citations or not references or relationships %}
+      <strong>All saved citations and decisions</strong>
+      <span>Review notes {{ 'included' if include_notes else 'omitted' }} for current and earlier reviews.</span>
+      {% endif %}
+    </div>
+    {% if citations %}
+    <div class="row summary">
+      <strong>{{ citations|length }} {% if references %}financial {% endif %}citation{{ '' if citations|length == 1 else 's' }}</strong>
+      {% for key, count in counts.items() %}<span>{{ count }} {{ key }}</span>{% endfor %}
+    </div>
+    <p class="guide">This report includes excluded citations regardless of view filters. Records reflect the saved releases. Identity decisions{% if include_notes %} and notes{% endif %} are the case reviewer’s assessment. A shared name alone cannot establish a match. Multiple citations can describe the same event.</p>
+    {% include 'version_index.html' %}
+    {% elif references %}
+    <p class="guide">This case has no financial citations{% if not relationships %} or identity reviews{% endif %}.</p>
+    {% else %}
+    <p class="guide">No citations were saved in this case when the report was generated.</p>
+    {% endif %}
+  </header>
+  {% for item in citations %}
+  {% set record = item.record %}
+  <article aria-labelledby="source-{{ loop.index }} party-{{ loop.index }}">
+    <div class="intro">
+      <div class="row flag">
+        <span class="label" id="source-{{ loop.index }}">Citation {{ loop.index }} · {{ item.source }}</span>
+        <span class="visibility{{ ' prior' if not record.active }}">{{ item.visibility }}</span>
+      </div>
+      <h2 dir="auto" id="party-{{ loop.index }}">{{ record.name }}</h2>
+      <dl class="fields lead">
+        <div><dt>Record role</dt><dd>{{ record.role|replace('_', ' ')|capitalize }}{% if record.kind %} · {{ record.kind|replace('_', ' ') }}{% endif %}</dd></div>
+        <div><dt>{{ 'Committee' if item.statement else 'Filer' }}</dt><dd dir="auto">{{ record.counterparty or 'Unreported' }}</dd></div>
+        <div><dt>{{ record.date_kind or 'Source date' }}</dt><dd>{{ record.date or 'Unreported' }}</dd></div>
+        {% if item.amount is not none or record.role in ('contributor', 'payee', 'contractor', 'other transaction', 'union payee') %}
+        <div><dt>{{ 'Annual payee total' if record.role == 'union payee' else 'Contractor compensation' if record.role == 'contractor' else 'Transaction amount' }}</dt>
+          <dd class="amount">{{ item.amount if item.amount is not none else 'Amount unverified' }}</dd></div>
+        {% endif %}
+        {% if record.location and record.location != 'Unreported' %}
+        <div><dt>Reported location</dt><dd dir="auto">{{ record.location }}</dd></div>
+        {% endif %}
+      </dl>
+      {% if item.caution %}<p class="caution">{% if item.scope %}<strong>Scope</strong> · {% endif %}{{ item.caution }}</p>{% endif %}
+    </div>
+    <section class="review {{ item.decision }}">
+      <h3>Identity review</h3>
+      {% if item.current %}
+      {{ review(item.current) }}
+      {% else %}
+      <p><strong>Unresolved</strong> · No review recorded</p>
+      {% endif %}
+      {% if item.reviews %}
+      <h4>Earlier decisions</h4>
+      {% for earlier in item.reviews %}{{ review(earlier) }}{% endfor %}
+      {% endif %}
+    </section>
+    {% if item.details %}
+    <section>
+      <h3>Source details</h3>
+      <dl class="fields">
+        {% for label, value in item.details %}
+        <div><dt dir="auto">{{ label }}</dt><dd dir="auto">{{ value or 'Unreported' }}</dd></div>
+        {% endfor %}
+      </dl>
+    </section>
+    {% endif %}
+    <section class="reference">
+      <h3>Source reference</h3>
+      <dl>
+        <div><dt>Location</dt><dd>{{ record.locator }}</dd></div>
+        <div><dt>Record ID</dt><dd>{{ record.key }}</dd></div>
+        {% if record.event != record.key %}<div><dt>Event key</dt><dd>{{ record.event }}</dd></div>{% endif %}
+        <div><dt>Release</dt><dd>{{ record.release }}</dd></div>
+        <div><dt>Saved</dt><dd>{{ time(item.saved) }}</dd></div>
+        <div><dt>Content SHA-256</dt><dd><code>{{ item.digest }}</code></dd></div>
+      </dl>
+    </section>
+  </article>
+  {% endfor %}
+  {% if references %}
+  <section aria-labelledby="history-heading">
+    <h2 id="history-heading">Historical references</h2>
+    <p class="guide">These entries preserve source details as recorded. An observation date can differ from the event date and the date saved in this case. No original files accompany the report. A recorded hash alone cannot establish authorship, identity or current availability.</p>
+    {% include 'reference_comparison.html' %}
+    {% for item in references %}
+    <section class="reference" aria-labelledby="module-{{ loop.index }} reference-{{ loop.index }}">
+      <div class="label" id="module-{{ loop.index }}">Reference {{ loop.index }} · {{ item.source }}</div>
+      <h3 id="reference-{{ loop.index }}" dir="auto">{{ item.title }}</h3>
+      <dl>
+        <div><dt>Source location</dt><dd dir="auto">{{ item.locator }}</dd></div>
+        <div><dt>Source version</dt><dd dir="auto">{{ item.version }}</dd></div>
+        <div><dt>Observed</dt><dd dir="auto">{{ item.observed or 'Not recorded' }}</dd></div>
+        <div><dt>Saved in case</dt><dd>{{ time(item.saved) }}</dd></div>
+        {% if item.digest %}<div><dt>{{ 'Summary SHA-256' if item.specialist else 'Recorded SHA-256' }}</dt><dd><code>{{ item.digest }}</code></dd></div>{% endif %}
+        {% if item.specialist %}<div><dt>Scope</dt><dd>Selected report fields only. This observation may overlap with other citations. Filters and original files are omitted.</dd></div>{% endif %}
+        {% if item.detail %}<div><dt>Source details</dt><dd dir="auto">{{ item.detail }}</dd></div>{% endif %}
+      </dl>
+    </section>
+    {% endfor %}
+  </section>
+  {% endif %}
+  {% if relationships %}
+  <section class="relationships" aria-labelledby="relationship-heading">
+    <h2 id="relationship-heading">Relationship review log</h2>
+    <p class="guide">These assessments record the reviewer’s interpretation of two saved records. Even a supported relationship cannot establish identity, a payment or causation on its own. Review dates describe the decision. Check the source dates and roles above.</p>
+    <p class="guide">This log includes earlier decisions and excluded pairs. Excluding either the relationship or a citation’s identity removes the pair from exploration.</p>
+    {% for pair in relationships %}
+    <section aria-labelledby="pair-{{ loop.index }}" class="pair">
+      <div class="pair-current">
+        <h3 id="pair-{{ loop.index }}">Pair {{ loop.index }} · Current assessment</h3>
+        <dl class="fields">
+          {% for historical, number, item in pair.parties %}
+          <div>
+            <dt>{{ 'Reference' if historical else 'Citation' }} {{ number }} · {{ item.source }}</dt>
+            {% if historical %}
+            <dd dir="auto">{{ item.title }}</dd>
+            <dd class="guide">{{ item.version }} · Observed {{ item.observed or 'date unknown' }}</dd>
+            {% else %}
+            <dd dir="auto">{{ item.record.name }}</dd>
+            <dd class="guide"><bdi>{{ item.record.role|replace('_', ' ')|capitalize }}</bdi> · {{ item.record.date_kind or 'Source date' }} {{ item.record.date or 'Unreported' }} · Identity {{ item.decision }}</dd>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </dl>
+        <div class="review {{ pair.current.decision }}">{{ review(pair.current) }}</div>
+        {% if pair.excluded_item %}<p class="caution">Outside exploration because a citation has an excluded identity decision.</p>{% endif %}
+      </div>
+      {% if pair.history %}
+      <h4>Earlier assessments for pair {{ loop.index }}</h4>
+      {% for earlier in pair.history %}{{ review(earlier) }}{% endfor %}
+      {% endif %}
+    </section>
+    {% endfor %}
+  </section>
+  {% endif %}
+  {% if chronology %}
+  <section class="chronology">
+    <h2>Case chronology</h2>
+    <p class="guide">Calendar dates are shown as recorded. Events on the same day follow citation order. One citation can describe several dates. Different filings can describe the same event.</p>
+    {% for heading, events in chronology %}
+    <h3>{{ heading }}</h3>
+    <ol>
+      {% for event in events %}
+      {% set item = citations[event.number-1] %}
+      <li>
+        <div><strong dir="auto">{{ event.when }}</strong><br>{{ event.kind }}</div>
+        <div><strong>Citation {{ event.number }} · <bdi>{{ item.record.name }}</bdi></strong>
+          <p>{{ item.source }} · {{ item.record.role }} · {{ event.status }}</p>
+          <p>Identity review · {{ item.decision|capitalize }}</p>
+          {% if event.caution %}<p>{{ event.caution }}</p>{% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% endfor %}
+  </section>
+  {% endif %}
+  <footer>
+    {% if citations %}<p>The {% if references %}financial citation {% endif %}content digest covers the saved record fields except release and active status. Review notes are separate.</p>{% endif %}
+    <p><strong>Keep this copy private.</strong> It can be read offline by anyone with the file. Later corrections and access changes will not update it.</p>
+  </footer>
+</main>
+</body>
+</html>
