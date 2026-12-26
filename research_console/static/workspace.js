@@ -358,9 +358,10 @@
       dialog.showModal();
       dialog.scrollTop = 0;
     }
-    // The selector changes one link locally. Only explicit navigation can
-    // open a role-checked form or read the selected campaign workspace.
+    // Move only the links and notes authorized by the rendered catalog.
+    // Choosing an option never opens a form or reads a campaign workspace.
     const menu = $("[data-specialist-menu]")?.content;
+    const checks = new Map(all("[data-next-checks]").map(panel => [panel.dataset.nextChecks, panel]));
     const choices = new Map();
     if (menu) {
       const routes = new Map(all("a[data-specialist-source]").map(a => [a.dataset.specialistSource, a]));
@@ -377,7 +378,8 @@
         const link = routes.get(key);
         if (!link) { option.remove(); continue; }
         const action = actions.get(key) || "Open " + option.text[0].toLowerCase() + option.text.slice(1);
-        choices.set(option.value, {link, action, note:option.dataset.note});
+        const report = option.hasAttribute("data-console-report") ? sources.get(option.value) : null;
+        choices.set(option.value, {link, report, action, note:option.dataset.note});
       }
       for (const group of all("optgroup", menu)) if (!group.childElementCount) group.remove();
       const open = $("[data-specialist-open]");
@@ -397,15 +399,29 @@
       content.append($("[data-specialist-cta]").content.cloneNode(true));
       const box = $(".rc-specialist-action", content);
       if (select) $("strong", box).hidden = true;
-      let reset;
+      const undo = [];
       function update() {
-        reset?.();
-        const choice = choices.get(select ? select.value : value);
+        reset();
+        const key = select ? select.value : value;
+        const choice = choices.get(key);
         $("p", box).textContent = choice.note;
-        reset = place(choice.link, box, choice.action);
+        // A guided step may already contain this report. Keep its position
+        // and offer the original form alongside, without a duplicate link.
+        if (choice.report && !content.contains(choice.report)) {
+          undo.push(place(choice.report, box, "Open Console report"));
+        }
+        undo.push(place(choice.link, box, choice.report ? "Original report options" : choice.action));
+        const panel = checks.get(key);
+        if (panel) {
+          const slot = document.createComment("Next checks");
+          panel.replaceWith(slot);
+          content.append(panel);
+          undo.push(() => slot.replaceWith(panel));
+        }
       }
+      function reset() { while (undo.length) undo.pop()(); }
       update();
-      restore.push(() => reset());
+      restore.push(reset);
       select?.addEventListener("change", update);
     }
     for (const button of all("[data-task-choice]", picker)) {

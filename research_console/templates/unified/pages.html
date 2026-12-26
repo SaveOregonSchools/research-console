@@ -379,9 +379,16 @@
   'rapid_transfers':('Rapid transfers','Check the committee’s other cash activity. Timing alone cannot trace the same dollars.'),
   'coordination_patterns':('Transfer timing','Compare the reported dates and supporting IDs. Timing alone cannot establish coordination.')
 } %}
-{% macro specialist_choices(ui, m, tools) -%}
+{% macro specialist_choices(ui, m, reports) -%}
+{% set tools = reports[m.app_id] %}
 {% set irs = m.app_id == 'irs990' %}
 {% set title = 'Detailed reports & downloads' if irs else 'Investigation desk' %}
+{% set start = 'ngo_contractors_out' if irs else 'spending_review' %}
+{% set other = 'cfor' if irs else 'irs990' %}
+{% set checks = [
+  ('transactions_search','Contributions and spending'),
+  ('committee_statement_history','Committee roles')
+] if irs else [('people_lookup_v2','People on Form 990')] %}
 {# Get the protected mount from the grant-checked route. Only fixed GET paths
    from the reviewed companion and desk are added here. #}
 {% set source = specialist_url(m.app_id, 'ask_database') %}
@@ -389,7 +396,7 @@
 {% set root = source.removesuffix('/query/ask_database') %}
 {% set sections = [
   ('Filings and downloads', [
-    ('nonprofit_deep_dive','Annual profile and XML','Enter one EIN. Check each filing period. Start an available ZIP download within two minutes of viewing the profile.'),
+    ('nonprofit_deep_dive','Annual profile and XML','Enter one EIN. For public XML, choose Annual overview without year filters. Start an available ZIP download within two minutes.'),
     ('ngo_ein_by_name','Organization names','Check state, year and alternate names before choosing an EIN.'),
     ('filings_by_eins','Returns by EIN','Compare tax periods and filing IDs. Check for an amended return before using a total.'),
     ('ngo_core_data_lookup','Annual financial figures','Compare the same return type and period. Missing figures can differ from reported zeros.'),
@@ -413,7 +420,7 @@
   ('Lobbying and research', [
     ('lobbying_political_activity','Schedule C disclosures','Check political activity separately from lobbying. Keep the filing period with each amount.'),
     ('federal_lobbying','Federal lobbying','Submitting a name sends it to LDA.gov. Choose the registrant or client carefully. Results are limited to 50 candidates per role.'),
-    ('ask_database','Research and SQL','Choose a listed question or read-only SQL. A model may receive a submitted question. Keep private details out of prompts.'),
+    ('ask_database','Research and SQL','The Console editor validates read-only SQL. For natural language, review the original options. A model may receive a submitted question.'),
     ('stats','Release statistics','Check filing, grant, union and audit coverage. Only IRS administrators can see import status. Imports are disabled here.')])
 ] if irs else [] %}
 <button type="button" class="rc-specialist-open" hidden data-specialist-open aria-haspopup="dialog" aria-controls="rc-task-dialog">
@@ -421,6 +428,19 @@
 </button>
 <details class="rc-section" data-specialist-fallback>
   <summary>{{ title }}</summary>
+  <p>Use the report cards below to work in Research Console. Original options open the source tools.</p>
+  {# The directory supplies only granted modules. Offer a blank form only
+     for an installed destination. Row-specific transfers stay in reports. #}
+  {% if ui.can_search and start in tools and checks|map(attribute=0)|select('in', reports.get(other, ()))|list %}
+  <section class="rc-next-checks" data-next-checks="{{ start }}" aria-labelledby="rc-next-heading">
+    <h3 id="rc-next-heading">{{ 'Check a contractor in Oregon records' if irs else 'Check a payee on Form 990' }}</h3>
+    <p>{% if irs %}Compare contributions, payments and committee roles separately. Check dates and addresses before linking names.{% else %}Compare titles and reporting periods. A payee and an officer can share a name.{% endif %}</p>
+    <p>Use a result’s follow-up link when available, or open a blank form below. Check the name before running the next search.</p>
+    {% for key, label in checks if key in reports.get(other, ()) %}
+    <a class="rc-inline" data-next-report="{{ key }}" href="{{ ui.base }}/pilot/module/{{ other }}/{{ key }}" {{ new_tab(ui) }}>{{ label }} {{ icon('arrow' if ui.access.new_tabs else 'right',14) }}</a>
+    {% endfor %}
+  </section>
+  {% endif %}
   {% if irs %}
   <p>Check the filed name first. Submitting or exporting a federal search can send names to LDA.gov.</p>
   <a class="rc-inline" data-task-source="federal_lobbying" href="{{ specialist_url('irs990','federal_lobbying') }}" {{ new_tab(ui) }}>Open the original federal lobbying form {{ icon('arrow' if ui.access.new_tabs else 'right',14) }}</a>
@@ -446,7 +466,7 @@
     {% for group, entries in sections %}
     <optgroup label="{{ group }}">
       {% for key, label, note in entries if key in tools or key in ('federal_lobbying','stats') %}
-      <option value="{{ key }}" data-note="{{ note }}">{{ label }}</option>
+      <option value="{{ key }}"{% if key in tools %} data-console-report{% endif %} data-note="{{ note }}">{{ label }}</option>
       {% endfor %}
     </optgroup>
     {% endfor %}
@@ -470,7 +490,7 @@
     </optgroup>
     <optgroup label="Review a new finding">
       {% for key, (label, note) in finding_reports.items() if key in tools %}
-      <option value="{{ key }}" data-note="{{ note }}">{{ label }}</option>
+      <option value="{{ key }}" data-console-report data-note="{{ note }}">{{ label }}</option>
       {% endfor %}
       {% if 'outside_money' in tools %}
       <option value="outside_money" data-source="task-outside_money" data-note="Run the report for a committee. Choose Review lead on a result to check IDs and open the campaign form.">Outside money</option>
@@ -619,7 +639,7 @@
 {% endif %}
 {{ report_menu(ui,m,reports) }}
 {% if guided %}
-{{ specialist_choices(ui, m, reports[m.app_id]) }}
+{{ specialist_choices(ui, m, reports) }}
   </div>
 </div>
 {% endif %}
