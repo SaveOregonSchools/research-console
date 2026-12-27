@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{{ person.username if person else 'New user' }}{% endblock %}
+{% block body %}
+<a class="back" href="{{ url_for('manage.users') }}">Users and access</a>
+<h1><bdi>{{ person.username if person else 'New user' }}</bdi></h1>
+{% if person %}<p class="lede">{{ 'Account manager' if person.manager else 'Member' }} · {{ 'Enabled' if person.enabled else 'Disabled' }} · 2FA {{ 'on' if person.has_otp else 'off' }} · <code>{{ person.id }}</code></p>
+{% else %}<p class="lede">Give the new user their one-time setup code after saving.</p>{% endif %}
+<form class="card stack permissions" method="post">
+  {{ csrf() }}
+  {% if person %}<input type="hidden" name="version" value="{{ person.version }}">
+  {% else %}<label class="narrow">Username<input name="username" minlength="2" maxlength="80" required autocomplete="off" autocapitalize="none"><small>Use 2–80 characters. Usernames are stored in lowercase.</small></label>{% endif %}
+  <div>
+    <h2>Access and roles</h2>
+    <p>Check each service to grant access. Uncheck it to remove access. Admin applies only to the selected service.</p>
+    {% if apps|selectattr('status','equalto','disabled')|list %}<p>Checked assignments apply again when a disabled service is restored.</p>{% endif %}
+    <small>Two-step verification is optional. We strongly recommend it for administrators.</small>
+  </div>
+  {% call(app) groups(apps, 'grants', true) %}
+  <div class="row grant">
+    <label class="check"><input type="checkbox" name="grant" value="{{ app.id }}" {% if app.role %}checked{% endif %}>{{ module_name(app) }}</label>
+    {% if app.status == 'disabled' %}<span class="badge">Disabled registration</span>{% endif %}
+    <select aria-label="{{ app.name }} role ({{ app.id }})" name="role_{{ app.id }}"><option>User</option><option {% if app.role=='Admin' %}selected{% endif %}>Admin</option></select>
+  </div>
+  {% endcall %}
+  {% if not apps %}<p>No approved modules. <a href="{{ url_for('apps.registry') }}">Visit the module registry</a></p>{% endif %}
+  <div class="actions"><button name="action" value="save">{{ 'Save access' if person else 'Create user' }}</button><a class="button secondary" href="{{ url_for('manage.users') }}">Cancel</a></div>
+</form>
+{% if person %}
+<section class="card stack section">
+  <h2>Account controls</h2>
+  <details>
+    <summary>Manage sessions and account status</summary>
+    <p>Ending sessions or disabling the account signs this user out on all devices. Assignments stay in place.</p>
+    <form method="post" class="actions">
+    {{ csrf() }}<input type="hidden" name="version" value="{{ person.version }}">
+    <button class="secondary" name="action" value="revoke">End all sessions</button>
+    {% if not person.manager %}<button class="secondary" name="action" value="{{ 'disable' if person.enabled else 'enable' }}">{{ 'Disable user' if person.enabled else 'Enable user' }}</button>{% endif %}
+    </form>
+  </details>
+  {% if person.manager %}
+  <small>Manager recovery and privilege changes require the server console.</small>
+  {% elif person.enabled %}
+  <details><summary>Reset credentials</summary>
+    <p>This signs the user out and replaces their passphrase, authenticator and any setup code. Verify their identity before sharing a new code.</p>
+    <form method="post">{{ csrf() }}<input type="hidden" name="version" value="{{ person.version }}"><button class="danger" name="action" value="reset">Reset and issue a setup code</button></form>
+  </details>
+  {% else %}<small>Enabling restores the existing module assignments. If setup was incomplete, issue a new setup code after enabling.</small>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

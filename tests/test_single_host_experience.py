@@ -91,7 +91,7 @@ class SingleHostGuide(unittest.TestCase):
         page = sample("guide", new_tabs=True)
         urls = Links(page).targets
         expected = {"irs990/ngo_contractors_out", "irs990/olms_vendors_paid", "cfor/contributor_payee_search",
-                    "legiview/bills", "edscanner/districts", "osint/captures"}
+                    "cfor/outside_money", "legiview/bills", "edscanner/districts", "osint/captures"}
         reports = {"/research-console/module/" + suffix for suffix in expected}
         self.assertEqual(reports, {url for url in urls if "/module/" in url and url.count("/") == 4})
         for url in reports:

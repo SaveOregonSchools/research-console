@@ -275,18 +275,56 @@ def _financial_party(source, tool, columns, cells):
             return role, name
 
 
+def _whole_name(name):
+    from .module_legiview import valid_testimony_name
+    return valid_testimony_name(name) and not re.search(r"[\[\](){}·…]|\.\.\.|^[=+]", name)
+
+
 def financial_names(source, tool, columns, row):
     """Offer the displayed spelling once, without splitting or trimming a field."""
-    from .module_legiview import valid_testimony_name
     if (type(source) is not str or type(tool) is not str or type(columns) is not tuple
             or type(row) is not tuple or not 0 < len(columns) == len(row) <= 56
             or any(type(v) is not str for v in (*columns, *row))):
         return
     party = _financial_party(source, tool, columns, dict(zip(columns, row, strict=True)))
-    if party:
-        _, name = party
-        if valid_testimony_name(name) and not re.search(r"[\[\](){}·…]|\.\.\.|^[=+]", name):
-            yield party
+    if party and _whole_name(party[1]):
+        yield party
+
+
+def outside_links(tx):
+    """Prepare from one displayed, public filing only. Never use a pattern's inferred identity."""
+    from .outside_data import Tx
+    from .finance_irs import valid_filed_name
+    from .cfor_matching import text
+
+    if type(tx) is not Tx or not _number(tx.id) or not _number(tx.filer_id):
+        return
+    yield "cfor", "filer_summary", "Reporting committee", {"filer_id": tx.filer_id}
+    if _number(tx.original_id):
+        yield "cfor", "amended_transaction_chains", "Amendment history", {
+            "transaction_id": tx.id, "original_id": tx.original_id, "filer_id": tx.filer_id}
+    if tx.misc:
+        return
+    if _number(tx.party_id) and tx.filer_id != tx.party_id:
+        yield "cfor", "filer_summary", "Other committee", {"filer_id": tx.party_id}
+        yield "cfor", "committee_transfers", "Transfers between these committees", {
+            "filer_id": tx.filer_id, "other_id": tx.party_id}
+    name = tx.party
+    if (not _whole_name(name) or name.casefold() in {"misc", "miscellaneous", "unitemized", "redacted"}
+            or re.search(r"^-|(?:\d[ .-]*){7}", name)):
+        return
+    role = "Payee" if tx.outgoing else "Contributor"
+    if text(name):
+        yield "cfor", "contributor_payee_search", "Oregon · Contributors and payees", {
+            "name": name, "match": "exact"}
+    yield "irs990", "ngo_ein_by_name", "Form 990 · Organizations", {"q": name}
+    if valid_filed_name(name):
+        yield "irs990", "people_lookup_v2", "Form 990 · Contractors and officers", {
+            "name": name, "match": "exact"}
+    if len(re.findall("[a-zA-Z0-9]", name)) >= 3:
+        yield "irs990", "olms_counterparty_explorer", "Union payments · Recipient names", {"name": name}
+    # The host takes this through the existing three-publication testimony handoff.
+    yield "legiview", "documents", role, {"name": name}
 
 
 def _tax(tool, row):

@@ -1,0 +1,106 @@
+{% macro icon(key, size=20) -%}
+{% set paths = {
+  'grid': 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  'users': 'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M12.5 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0 M16 3.5a4 4 0 0 1 0 7.5 M18 14a5 5 0 0 1 4 5v2',
+  'apps': 'M3 4h18v13H3z M8 21h8 M12 17v4 M3 8h18',
+  'audit': 'M3 12a9 9 0 1 0 3-6.7L3 8 M3 3v5h5 M12 7v5l3 2',
+  'account': 'M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0 M15 10a3 3 0 1 1-6 0a3 3 0 1 1 6 0 M6 18.5a7 7 0 0 1 12 0',
+  'exit': 'M10 3H4v18h6 M9 12h12 M16 7l5 5-5 5',
+  'key': 'M14.5 15a6 6 0 1 0-5.5-5.5L2 16.5V22h5v-3h3v-3h3z M16 8h.1',
+  'plus': 'M5 12h14 M12 5v14', 'arrow': 'M5 12h14 M13 6l6 6-6 6',
+  'back': 'M19 12H5 M11 6l-6 6 6 6', 'open': 'M6 18L18 6 M7 6h11v11',
+  'lock': 'M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3'
+} %}
+<svg aria-hidden="true" width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{ paths[key] }}"/></svg>
+{%- endmacro %}
+{% macro csrf() -%}<input type="hidden" name="csrf" value="{{ g.csrf }}">{%- endmacro %}
+{% from "unified/icons.html" import mark, icon as module_icon %}
+{% from "unified/entry.html" import entry %}
+{% set labels = {'research-console':'Research Console', 'irs990':'Nonprofits & unions',
+                 'cfor':'Oregon campaign finance', 'legiview':'Legislature',
+                 'edscanner':'Education', 'osint':'Open source intelligence',
+                 'filestore':'Document library', 'legiview-search':'Legislative documents'} %}
+{% macro groups(items, layout='list', instructions=false) -%}
+  {% for kind,heading in [('Console','Dashboard'),('Module','Research modules'),
+                           ('Document search','Document searches'),('Connected app','Connected apps')] %}
+    {% for item in items if rc_kind(item.id) == kind %}
+      {% if loop.first %}
+        <section class="directory-group">
+          <h2>{{ heading }} <span class="count">{{ loop.length }}</span></h2>
+          {% if instructions and kind == 'Document search' %}
+            <p>Grant each search independently. Access to one collection never opens another.</p>
+          {% elif instructions and kind == 'Console' %}
+            <p>Dashboard access is separate from each module and search.</p>
+          {% elif instructions and kind == 'Connected app' %}
+            <p>These services use the same sign-in and keep their own interfaces.</p>
+          {% endif %}
+          <div class="{{ layout }}">
+      {% endif %}
+      {{ caller(item) }}
+      {% if loop.last %}</div></section>{% endif %}
+    {% endfor %}
+  {% endfor %}
+{%- endmacro %}
+{% macro module_name(app) -%}
+  <span class="module-name">
+    <span class="appmark">{{ module_icon(rc_icon(app.id),22) }}</span>
+    <span><strong><bdi>{{ labels.get(app.id,app.name) }}</bdi></strong>
+      {% if labels.get(app.id,app.name) != app.name %}<small><bdi>{{ app.name }}</bdi></small>{% endif %}
+      <small>{{ app.id }} · {{ app.path }}</small>
+    </span>
+  </span>
+{%- endmacro %}
+{% macro link(endpoint, name, symbol, section) -%}
+<a href="{{ url_for(endpoint) }}" {% if request.endpoint in section %}aria-current="page"{% endif %}>{{ icon(symbol) }}{{ name }}</a>
+{%- endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}Sign in{% endblock %} · Research Console</title>
+<link rel="icon" href="{{ url_for('static', filename='workspace-v1.svg') }}" type="image/svg+xml">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='workspace-v1.css') }}">
+</head>
+<body>
+<a href="#main" class="rc-skip">Skip to content</a>
+{% if config.DEMO %}<div class="demo">Local preview · Temporary accounts only</div>{% endif %}
+{% set content %}{% block body %}{% endblock %}{% endset %}
+{% if g.user %}
+<div class="shell rc-management">
+  <aside>
+    <a class="rc-wordmark" href="{{ url_for('apps.home') }}">{{ mark(32) }}Research Console</a>
+    <nav aria-label="Workspace">
+      {% if rc_assigned() %}
+        <a href="{{ url_for('apps.launch',app_id='research-console') }}">{{ icon('grid') }}Dashboard</a>
+      {% endif %}
+      {{ link('apps.connections','My modules and connections','apps',['apps.home','apps.connections']) }}
+      {{ link('auth.account','My account','account',['auth.account']) }}
+      <a href="{{ url_for('auth.account', _anchor='two-factor') }}"{% if request.endpoint == 'auth.two_step' %} aria-current="page"{% endif %}>{{ icon('lock') }}Manage 2FA</a>
+      {% if g.user.manager %}
+        <a class="admin-index" href="{{ url_for('manage.administration') }}"{% if request.endpoint == 'manage.administration' %} aria-current="page"{% endif %}>{{ module_icon('admin') }}Administration center</a>
+        {{ link('manage.users','Users and access','users',['manage.users','manage.edit']) }}
+        {{ link('apps.registry','Module registry','apps',['apps.registry','apps.change']) }}
+        {{ link('manage.activity','Activity history','audit',['manage.activity']) }}
+      {% endif %}
+    </nav>
+    <div class="profile">
+      <div class="who"><span class="avatar">{{ g.user.username[0]|upper }}</span>
+        <div><strong><bdi>{{ g.user.username }}</bdi></strong><small>{{ 'Account manager' if g.user.manager else 'Member' }}</small></div>
+      </div>
+      <form method="post" action="{{ url_for('auth.logout') }}">{{ csrf() }}<button class="signout">{{ icon('exit',18) }} Sign out</button></form>
+    </div>
+  </aside>
+  <main id="main" tabindex="-1">
+    {% if g.user.manager and request.endpoint in ('manage.users','manage.edit','apps.registry','manage.activity') %}
+      <a class="back" href="{{ url_for('manage.administration') }}">{{ icon('back',16) }} Administration center</a>
+    {% endif %}
+    {{ content }}
+  </main>
+</div>
+{% else %}
+  {% call entry(url_for('apps.home')) %}{{ content }}{% endcall %}
+{% endif %}
+</body>
+</html>

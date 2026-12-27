@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}My account{% endblock %}
+{% block body %}
+<h1>My account</h1><p class="lede">Signed in as <strong>{{ g.user.username }}</strong></p>
+<section class="card rc-factor{% if not g.user.has_otp %} rc-factor-off{% endif %}"
+         id="two-factor" aria-labelledby="factor-title" tabindex="-1">
+  <h2 id="factor-title">{{ icon('lock') }} Two-factor authentication (2FA)</h2>
+  {% if g.user.has_otp %}
+    <p><strong>Two-step verification is on.</strong> If you lose your authenticator, contact your {{ 'server operator' if g.user.manager else 'administrator' }} for help.</p>
+    <a class="button secondary" href="{{ url_for('auth.two_step') }}">Turn off two-step verification</a>
+  {% else %}
+    <p><strong>Two-step verification is off.</strong> You can add a six-digit code from an authenticator app to each sign-in.</p>
+    {% if g.user.privileged %}<p>We strongly recommend two-step verification for administrators.</p>{% endif %}
+    <form method="post">{{ csrf() }}<button name="action" value="start_2fa">Set up two-step verification</button></form>
+  {% endif %}
+  {% if last_change and last_change.event != 'Completed enrollment' %}<small role="status">Two-step verification last changed {{ last_change.at|stamp }}. If you didn’t make this change, contact your {{ 'server operator' if g.user.manager else 'administrator' }}.</small>{% endif %}
+
+  <small>To change this setting, confirm your passphrase and a fresh authenticator code.
+    Changing it signs you out on other devices.</small>
+</section>
+<form class="card row preferences" method="post" action="{{ url_for('auth.account') }}">
+  {{ csrf() }}
+  <div>
+    <h2>Navigation preferences</h2>
+    <label class="check">
+      <input type="checkbox" name="open_apps_in_new_tabs"{% if new_tabs %} checked{% endif %}>
+      Open research tools in new browser tabs
+    </label>
+  </div>
+  <div class="actions">
+    {% if request.args.get('saved') == 'preferences' %}<span class="badge active" role="status">Preferences saved</span>{% endif %}
+    <button name="action" value="preferences">Save preferences</button>
+  </div>
+</form>
+<div class="two">
+<form class="card stack" method="post">{{ csrf() }}
+  <h2>Change passphrase</h2>
+  <label>Current passphrase<input name="current" type="password" autocomplete="current-password" required></label>
+  {% include "password.html" %}
+  {% if g.user.has_otp %}{% include "otp.html" %}{% endif %}
+  <small>{% if g.user.has_otp %}Use a fresh code. {% endif %}Changing your passphrase signs out other devices.</small>
+  <button name="action" value="password">Update passphrase</button>
+</form>
+<div class="card stack">
+  <h2>Sessions</h2>
+  <p>Sessions end after 30 minutes of inactivity or 12 hours from sign-in.</p>
+  <form method="post">{{ csrf() }}<button name="action" class="secondary" value="signout">{{ icon('exit',18) }} Sign out everywhere</button></form>
+</div></div>
+{% endblock %}

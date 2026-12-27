@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Module registry{% endblock %}
+{% macro registration(route) -%}
+  <div class="two methods">
+    {% for method in ['manual', 'token'] %}
+      <details>
+        <summary>{{ 'Add manually' if method == 'manual' else 'Invite with a token' }}</summary>
+        <p>{{ 'Use this for a service without a registration client.' if method == 'manual' else 'Create a single-use token for a registration client. The token expires in 15 minutes.' }}</p>
+        <form method="post" class="stack" action="{{ url_for('apps.registry') }}">
+          {{ csrf() }}<input type="hidden" name="method" value="{{ method }}">
+          {% if route %}
+            <input type="hidden" name="path" value="{{ route.path }}">
+          {% else %}
+            <label>Protected path<input name="path" required maxlength="66" placeholder="/reports/" pattern="/[a-z0-9][a-z0-9_\-]{0,63}/"></label>
+          {% endif %}
+          <label>Registration ID
+            <input name="app_id" required maxlength="48" pattern="[a-z][a-z0-9\-]{1,47}"
+              {% if route and route.app_id %}value="{{ route.app_id }}" readonly
+              {% else %}placeholder="reports" autocomplete="off" autocapitalize="none" spellcheck="false"{% endif %}>
+            {% if route and route.app_id %}<small>This ID belongs to the selected path.</small>
+            {% else %}<small>Start with a letter. Use 2–48 lowercase letters, digits or hyphens.</small>{% endif %}
+          </label>
+          {% if method == 'manual' %}
+            <label>Display name<input name="name" required maxlength="80" placeholder="Reports" value="{{ labels.get(route.app_id, '') if route else '' }}"></label>
+          {% endif %}
+          <button>{{ 'Add for approval' if method == 'manual' else 'Create registration token' }}</button>
+        </form>
+      </details>
+    {% endfor %}
+  </div>
+{%- endmacro %}
+{% block body %}
+<h1>Module registry</h1>
+<p class="lede">Manage protected routes for modules, document searches and connected apps. Assign people and roles in <a href="{{ url_for('manage.users') }}">Users and access</a>.</p>
+<details class="card register"{% if not apps %} open{% endif %}>
+  <summary>Register a connection{% if available_paths is not none %} <span class="count">{{ available_paths|length }} available</span>{% endif %}</summary>
+  <p>Configure the protected HTTPS route first. Registration does not install a service, protect its network port or grant access.</p>
+  {% if available_paths is none %}
+    {{ registration(none) }}
+  {% elif available_paths %}
+    <p>Select an unused route. Check the path and port against the server configuration.</p>
+    {% for route in available_paths %}
+      <details class="route">
+        <summary>{% if route.app_id %}{{ labels.get(route.app_id, route.app_id) }} · {% endif %}{{ route.path }} · HTTPS {{ route.port }}</summary>
+        {{ registration(route) }}
+      </details>
+    {% endfor %}
+  {% else %}
+    <p class="note" role="status">All configured routes are registered. Ask the server operator to add a protected path and a distinct HTTPS port for another service.</p>
+  {% endif %}
+  <details class="guide">
+    <summary>Connecting separate SIST2 searches</summary>
+    <p>Give each index its own service, route, port and registration ID. For example, register <code>press-archive</code> at <code>/press-archive/</code> and <code>public-minutes</code> at <code>/public-minutes/</code> as separate connections.</p>
+    <p>Keep both backends private. Verify that the gateway protects the search interface, previews and downloads. Approve and grant each search separately.</p>
+  </details>
+</details>
+{% if apps %}
+  <div class="row registry-summary">
+    <p><strong>{{ apps|selectattr('status','equalto','active')|list|length }}</strong> active
+       · <strong>{{ apps|selectattr('status','equalto','pending')|list|length }}</strong> pending approval
+       · <strong>{{ apps|selectattr('status','equalto','disabled')|list|length }}</strong> disabled</p>
+    <small>Last proxy check includes denied requests.</small>
+  </div>
+  {% call(app) groups(apps, 'registry', true) %}
+    <article class="card item" data-registration="{{ app.id }}">
+      <div class="row">
+        {{ module_name(app) }}
+        <span class="badge {{ app.status }}">{{ 'Expired' if app.status=='invited' and app.expires<=now else app.status|capitalize }}</span>
+      </div>
+      <div class="row">
+        {% if app.status=='invited' %}<small>Token expires {{ app.expires|stamp }}</small>
+        {% else %}<small>{{ app.members }} assigned · Last proxy check {{ app.last_check|stamp }}</small>{% endif %}
+        {% if app.status in ['invited','pending','active','disabled'] %}
+          <details class="change">
+            <summary>{{ 'Review registration' if app.status in ('invited','pending') else 'Manage access' }}</summary>
+            {% if app.status=='pending' %}<p>Verify the service, ID and protected route. Approval makes this registration available for assignment.</p>
+            {% elif app.status=='invited' %}<p>Cancel to invalidate the invitation and release its path.</p>
+            {% elif app.status=='active' %}<p>Disabling blocks access for everyone. Existing assignments are retained.</p>
+            {% else %}<p>Restoring reopens access to everyone still assigned. Review their roles first.</p>{% endif %}
+            <form class="actions" action="{{ url_for('apps.change', app_id=app.id) }}" method="post">
+              {{ csrf() }}
+              {% if app.status=='pending' %}<button name="action" value="approve">Approve</button>
+              {% elif app.status=='active' %}<button name="action" value="disable" class="danger">Disable</button>
+              {% elif app.status=='disabled' %}<button name="action" value="enable">Restore access</button>{% endif %}
+              {% if app.status in ['pending','invited'] %}<button name="action" value="cancel" class="secondary">Cancel registration</button>{% endif %}
+            </form>
+          </details>
+        {% endif %}
+      </div>
+    </article>
+  {% endcall %}
+{% else %}
+<div class="card empty">{{ icon('apps',32) }}<h2>No registered connections</h2><p>Register a protected route, approve it and assign access.</p></div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,89 @@
+{# One server-selected block of public filings. Form data carries ticket-bound
+   choices only. Preparing a citation never opens or writes a private case. #}
+{% from "modules/outside.html" import review with context %}
+{% set group = trail_review %}
+{% set choosing = group.stage == 'choose' %}
+{% set ready = group.stage == 'ready' %}
+{% set n = group.rows|length %}
+{% macro record(r) -%}
+  <span class="om-pick-data">
+    <span class="om-pick-head">
+      <time datetime="{{ r.date }}">{{ r.date }}</time>
+      <strong>{{ r.amount }}</strong>
+      <span>{{ r.label }}</span>
+    </span>
+    <span>
+      <bdi>{{ r.filer or 'Reporting committee unavailable' }}</bdi>{% if r.filer_id %} #{{ r.filer_id }}{% endif %}
+      {{ 'paid' if r.outgoing else 'received from' }}
+      <bdi>{{ r.party or 'Party unavailable' }}</bdi>{% if r.party_id %} #{{ r.party_id }}{% endif %}
+    </span>
+    {% if r.purpose %}<small>Reported purpose · <bdi>{{ r.purpose }}</bdi></small>{% endif %}
+    <small>Transaction {{ r.id }}{% if r.original_id %} · Original {{ r.original_id }}{% endif %}
+      {% if r.filed %} · Filed {{ r.filed }}{% endif %}{% if r.source %} · <bdi>{{ r.source }}</bdi>{% endif %}</small>
+    {% if r.flags %}<small class="mh-warning">{{ r.flags }}</small>{% endif %}
+  </span>
+{%- endmacro %}
+
+<div class="rc-heading"><h1>Review trail for case</h1></div>
+<section class="mh-panel mh-om om-pick rc-section" aria-labelledby="om-pick-title">
+  <p class="mh-tag">Outside money · Snapshot {{ group.release }}</p>
+  <h2 id="om-pick-title">{{ group.title }}</h2>
+  {% if group.reason %}<p>{{ group.reason }}</p>{% endif %}
+  <p class="om-possible">Two filings may describe the same transfer. Earlier receipts cannot establish which funds paid for it.</p>
+  {% if group.error %}<p class="mh-warning" role="alert">{{ group.error }}</p>{% endif %}
+  {% if group.notice %}<p role="status" class="mh-warning">{{ group.notice }}</p>{% endif %}
+  {% if choosing and group.ticket %}
+    <form method="post" autocomplete="off">
+      {{ hidden('trail_choose', group.ticket) }}
+      <fieldset>
+        <legend>Choose filings for this lead</legend>
+        {% if group.total > n %}
+          <p>Showing {{ n }} eligible filings from records {{ group.offset + 1 }}–{{ [group.offset + 20, group.total]|min }} of {{ group.total }}. Review each set separately.</p>
+        {% endif %}
+        <p id="om-pick-help">Check the dates, names and IDs. Change any selection before continuing. Nothing has been saved.</p>
+        {% for r in group.rows %}
+          <label class="om-pick-line">
+            <input type="checkbox" name="{{ r.key }}" value="1"{% if r.selected %} checked{% endif %}>
+            {{ record(r) }}
+          </label>
+        {% endfor %}
+      </fieldset>
+      <div class="om-pick-submit">
+        <button class="rc-btn" aria-describedby="om-pick-help">Review selected filings</button>
+      </div>
+    </form>
+  {% elif group.stage == 'confirm' or ready %}
+    {% if ready %}
+      <h3>Ready for My cases</h3>
+      {% if group.summary %}
+        <p>Save a compact summary of the selected records with transaction IDs, dates, amounts and the snapshot. The summary includes only some fields.</p>
+        <div class="om-actions">{{ review(group.summary, 'Save selected trail to case', true) }}</div>
+      {% endif %}
+      <p>For full citations, review each filing below. Choose a private case and confirm each save in My cases. Nothing has been saved yet.</p>
+    {% else %}
+      <h3>Confirm {{ n }} selected filing{{ '' if n == 1 else 's' }}</h3>
+      <p>Review the records below. Confirming this list prepares citations. You will choose a private case and approve any save separately.</p>
+    {% endif %}
+    <ol class="om-picked">
+      {% for r in group.rows %}
+        <li class="om-pick-line">
+          {{ record(r) }}
+          {% if ready %}{{ review(r, 'Review filing ' ~ r.id ~ ' for case') }}{% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+    <div class="om-actions">
+      {% if group.edit_ticket %}
+        <form method="post">{{ hidden('trail_edit', group.edit_ticket) }}
+          <button class="rc-btn rc-ghost">Edit selection</button>
+        </form>
+      {% endif %}
+      {% if group.stage == 'confirm' and group.ticket %}
+        <form method="post">{{ hidden('trail_confirm', group.ticket) }}
+          <button class="rc-btn">Confirm selection</button>
+        </form>
+      {% endif %}
+    </div>
+  {% endif %}
+  <p class="rc-quiet">Close this tab to return to the original trail.</p>
+</section>

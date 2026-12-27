@@ -22,10 +22,11 @@ from .module_access import ModuleAccess
 from .module_api import checked_batch, column_limit, validate
 from .module_bundles import CFOR, CFOR_REPORTS, EDSCANNER, IRS_REPORTS, LEGIVIEW, OSINT
 from .module_catalog import (Group, Module, Tool, MODULES, campaign_review_url,
-                             education_collection_urls, osint_review_url, specialist_url, tool_url)
+                             education_collection_urls, osint_review_url, site_443, specialist_url, tool_url)
 from .campaign_review import REVIEW_TOOLS, worksheet, compare_ids
+from . import outside_host, outside_review, outside_trail
 from .module_ingress import ADMISSION, MOUNT, checked_grants
-from .module_links import empty_result, financial_names, leads, prerequisites, related, testimony_names
+from .module_links import empty_result, financial_names, leads, outside_links, prerequisites, related, testimony_names
 from .module_vault import ModuleVault
 from .relationships import KINDS, DECISIONS, Explorer
 from .workspace import WorkspaceUI
@@ -394,6 +395,7 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
     app = Flask(__name__, static_folder=None)
     app.config.update(MAX_CONTENT_LENGTH=8192, APPLICATION_ROOT=MOUNT, DEBUG=False)
     forms = _Forms()
+    pac_index = outside_host.Index()
     # Leave worker capacity for regular forms and revocation checks.
     sql_slot = BoundedSemaphore(1)
     archive_export_slot = BoundedSemaphore(1)
@@ -448,8 +450,8 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
             require(registry.status() == g.inventory)
         for release, pin in g.pins.values():
             require(release() == pin)
-        if "testimony_deadline" in g:
-            require(monotonic() < g.testimony_deadline)
+        if "handoff_deadline" in g:
+            require(monotonic() < g.handoff_deadline)
 
     @app.before_request
     def enter():
@@ -889,7 +891,7 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
     def report(module_id, tool):
         adapter = g.available[module_id]
         exporting = request.method == "POST" and request.form.get("action") in (
-            "download", "complete", "legacy_csv", "vendor_csv", "filing_zip", "lda_csv", "education_file")
+            "download", "complete", "legacy_csv", "vendor_csv", "filing_zip", "lda_csv", "education_file", "pac_csv")
         if hasattr(adapter, "admit") and not adapter.admit(g.grants[module_id], exporting):
             return Response("Report limit reached. Wait a minute, then reopen the report.",
                             429, headers={"Retry-After": "60"})
@@ -920,6 +922,18 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
             adapter = g.available[module_id]
         g.binding = _stamp((g.access, g.pins[module_id, tool][1]))
         follow = g.ui.combined and (module_id, tool) in _FOLLOW
+        directory_field = None
+        if (adapter.module == CFOR_REPORTS and callable(getattr(adapter, "outside_snapshot", None))
+                and "outside_money" in adapter.configured):
+            directory_field = next((f.name for f in spec.fields if f.name in
+                                    ("committee_id", "filer_id", "filer_ids")), None)
+
+        def finder_ticket(action, arg=None):
+            return forms.issue(action, _Specialist((directory_field, arg), monotonic() + 300))
+
+        def new_ranking(action, arg=None):
+            require(action == "pac_run" and arg is None)
+            return forms.issue(action, _Specialist((), monotonic() + 300))
 
         unavailable = set()
         deadline = None
@@ -951,11 +965,11 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
                     label = field + (" · Form 990" if destination == "irs990" else " · Oregon")
                     yield g.ui.mount + path, label, forms.issue("prepare", payload, path=path, binding=binding)
 
-        def financial_shortcuts(columns, row):
+        def financial_shortcuts(names):
             nonlocal deadline
             if _TESTIMONY in unavailable or "legiview" not in g.available:
                 return
-            choices = tuple(financial_names(module_id, tool, columns, row))
+            choices = tuple(names)
             if not choices:
                 return
             try:
@@ -975,6 +989,33 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
                 yield g.ui.mount + path, field + " · Testimony", forms.issue(
                     "prepare", receipt, path=path, binding=binding)
 
+        def financial_target(source, key):
+            # No destination search. Check the grant, workspace, installed
+            # report and snapshot first. An offline reader offers no link.
+            other = g.available.get(source)
+            if (not other or other.module not in (IRS_REPORTS, CFOR_REPORTS)
+                    or (source, key) in unavailable):
+                return None
+            try:
+                return pin(source, key)
+            except (LookupError, RuntimeError):
+                unavailable.add((source, key))
+                return None
+
+        def filing_shortcuts(tx, until):
+            nonlocal deadline
+            deadline = min(until, monotonic() + 60)
+            for source, key, label, values in outside_links(tx):
+                if (source, key) == _TESTIMONY:
+                    yield from financial_shortcuts(((label, values["name"]),))
+                    continue
+                if not financial_target(source, key):
+                    continue
+                path = "/module/" + source + "/" + key
+                binding = _stamp((g.access, g.pins[source, key][1]))
+                payload = _Specialist((module_id, tool, g.pins[module_id, tool][1], values), deadline)
+                yield g.ui.mount + path, label, forms.issue("prepare", payload, path=path, binding=binding)
+
         def shortcuts(columns, row):
             if manual:
                 return
@@ -990,18 +1031,10 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
                 yield from testimony_shortcuts(columns, row)
             if adapter.module not in (IRS_REPORTS, CFOR_REPORTS):
                 return
-            yield from financial_shortcuts(columns, row)
+            yield from financial_shortcuts(financial_names(module_id, tool, columns, row))
             for source, key, values in leads(module_id, tool, columns, row):
-                other = g.available.get(source)
-                if (not other or other.module not in (IRS_REPORTS, CFOR_REPORTS)
-                        or (source, key) in unavailable):
-                    continue
-                # No destination search. Check the grant, workspace, installed
-                # report and snapshot first. An offline reader offers no link.
-                try:
-                    target = pin(source, key)
-                except (LookupError, RuntimeError):
-                    unavailable.add((source, key))
+                target = financial_target(source, key)
+                if not target:
                     continue
                 path = "/module/" + source + "/" + key
                 binding = _stamp((g.access, g.pins[source, key][1]))
@@ -1012,6 +1045,12 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
                 yield g.ui.mount + path, label, forms.issue("prepare", payload, path=path, binding=binding)
 
         def show(**context):
+            if directory_field and "values" in context:
+                if "finder" not in context:
+                    context["finder"] = outside_host.lookup(None, finder_ticket)
+                if tool == "outside_money" and "outside" not in context:
+                    context["outside"] = outside_host.defaults(
+                        adapter.outside_snapshot(), adapter.labels[tool], new_ranking, request.method == "POST")
             if "values" in context and "batch" not in context:
                 directory = getattr(adapter, "labels", {}).get("districts", "")
                 if adapter.module != EDSCANNER or not directory.endswith("-districts-only"):
@@ -1129,6 +1168,99 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
         if request.method != "POST":
             return show(values={})
         action, data = forms.consume()
+        if action in outside_host.ACTIONS:
+            require(directory_field and isinstance(data, _Specialist) and monotonic() < data.deadline)
+            verify()
+            snapshot = adapter.outside_snapshot()
+            if action in ("committee_lookup", "committee_select"):
+                field, selected = data.value
+                require(field == directory_field)
+                if action == "committee_lookup":
+                    term = _fields("term")["term"].strip()
+                    if not 1 <= len(term) <= 80 or not term.isprintable():
+                        raise ValueError("Check committee name")
+                    finder = outside_host.lookup(snapshot, finder_ticket, term=term)
+                    values = {}
+                else:
+                    _fields()
+                    require(re.fullmatch(r"[0-9]{1,32}", selected))
+                    finder = outside_host.lookup(None, finder_ticket, selected=selected)
+                    values = {field: selected}
+                verify()
+                return show(values=values, finder=finder)
+            require(tool == "outside_money")
+            choices = ()
+            if action == "pac_run":
+                require(data.value == ())
+                values = _fields(*outside_host.DEFAULTS)
+                state = outside_host.Page(tuple(values.items()))
+                arg, until = None, monotonic() + 300
+            else:
+                if action == "trail_choose":
+                    choices = outside_trail.choice_fields(request.form)
+                else:
+                    _fields()
+                state, arg = data.value
+                require(type(state) is outside_host.Page)
+                until = data.deadline
+
+            def issue(name, payload=None):
+                if name == "pac_run":
+                    return new_ranking(name)
+                require(name in outside_host.ACTIONS and name.startswith(("pac_", "trail_")))
+                return forms.issue(name, _Specialist((outside["state"], payload), until))
+
+            outside = outside_host.defaults(snapshot, adapter.labels[tool], issue)
+
+            def tickets(tx, label, record, number):
+                controls = {}
+                if action == "pac_filing" and record:
+                    # Only the explicitly opened filing may prepare searches.
+                    controls["paths"] = tuple(filing_shortcuts(tx, until))
+                if (record and report_pilot and g.scopes[module_id][0] != "public"
+                        and all(len(v) <= 4096 and "\0" not in v for v in record)):
+                    controls["review_ticket"] = forms.issue(
+                        "inspect_lead", _Lead(number, outside_review.FILING, record, until))
+                controls.update(authorize(outside_review.citation(tx, label, outside["release"], outside["values"])))
+                return controls
+
+            def authorize(entry):
+                controls = {}
+                if entry and g.ui.module_cases and g.scopes[module_id][0] == "public":
+                    controls["save_ticket"] = forms.issue("review", entry)
+                elif entry and report_pilot and report_keys and g.ui.can_search and g.scopes[module_id][0] != "public":
+                    fields = {k: getattr(entry, k) for k in ("title", "locator", "version", "detail")}
+                    controls["signed"] = issue_result(module_id, fields, g.grants[module_id], report_keys[module_id])
+                return controls
+
+            try:
+                if action in outside_trail.ACTIONS:
+                    require((g.ui.module_cases and g.scopes[module_id][0] == "public")
+                            or (report_pilot and report_keys and g.ui.can_search and g.scopes[module_id][0] != "public"))
+                state, export = outside_host.navigate(
+                    pac_index, snapshot, g.binding, outside, state, action, arg, tickets,
+                    choices=choices, authorize=authorize)
+            except (ValueError, RuntimeError) as exc:
+                verify()
+                message = "No complete ranking available. Check release coverage or narrow the dates."
+                if isinstance(exc, outside_host.Unavailable):
+                    message = str(exc)
+                elif isinstance(exc, ValueError) and outside["last"]:
+                    try:
+                        outside_host.Criteria.parse(outside["values"], outside["first"], outside["last"])
+                    except ValueError as problem:
+                        message = str(problem)
+                if action == "pac_csv":
+                    return Response(message, 422, mimetype="text/plain")
+                outside.update(error=message, results=None, trail=None, manual=False)
+                return show(values={}, outside=outside)
+            verify()
+            require(monotonic() < until)
+            if export is not None:
+                return _csv(export, "outside_money", entire=True)
+            if "trail_review" in outside:
+                return show(trail_review=outside["trail_review"])
+            return show(values={}, outside=outside)
         if action == "check_publications":
             require(check_action and module_id in status_readers)
             return show(values={}, publication_cards=check_publications(module_id, data))
@@ -1386,6 +1518,8 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
             target = _fields("bookmark")["bookmark"]
             if target.startswith(manager + ":8446/"):
                 target = target[len(manager + ":8446"):]
+            elif site_443() and target.startswith(manager + "/irs990/"):
+                target = target[len(manager):]
             try:
                 key, values = parse_bookmark(target)
                 if key != tool or values.keys() != {f.name for f in spec.fields}:
@@ -1487,7 +1621,7 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
                 require(g.pins[source, key][1] == marker)
             else:
                 require((module_id, tool) in _DESTINATIONS)
-            g.testimony_deadline = handoff.deadline
+            g.handoff_deadline = handoff.deadline
             verify()
         if irs_pilot or report_pilot:
             require(action in ("run", "prepare", "download", "complete"))
@@ -1507,6 +1641,10 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
                 if handoff.origin:
                     return show(values={"name": handoff.name}, handoff=handoff)
                 return show(values={"name": handoff.name, "match": "exact"}, handoff=handoff)
+            if isinstance(data, _Specialist):
+                require(data.value[:2] == ("cfor", "outside_money"))
+                g.handoff_deadline = data.deadline
+                data = data.value
             if isinstance(data, tuple):
                 source, key, marker, data = data
                 pin(source, key)

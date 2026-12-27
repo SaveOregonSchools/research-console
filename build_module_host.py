@@ -18,6 +18,8 @@ RUNTIME = """
     irs_specialists.py irs_channel.py
     module_query.py query_filers.py query_grants.py query_union.py query_screening.py
     query_campaign.py query_reporting.py query_patterns.py query_spending.py
+    outside_data.py outside_money.py outside_host.py outside_review.py outside_trail.py
+    templates/modules/outside.html templates/modules/trail_review.html
     query_flows.py query_activity.py query_law.py advanced_query.py
     module_cfor.py module_committees.py
     legislative.py module_legiview.py module_edscanner.py module_links.py campaign_review.py

@@ -36,7 +36,7 @@
     ('Legislative archive', 'document_versions', 'Document versions', 'Check archive history, validation and recorded file checksums by document ID.', 'legiview testimony sha256')
   ],
   'cfor': [
-    ('Financial patterns', 'outside_money', 'Outside money', 'Compare reported receipts by location for one committee.', 'contributions geography'),
+    ('Financial patterns', 'outside_money', 'Outside money', 'Find PACs to review statewide or follow one committee’s receipts.', 'contributions geography transfers vendors'),
     ('Reporting & review', 'ask_database', 'Ask Database', 'Validate SQL or preview disclosed Oregon campaign records.', 'advanced SQL manual model')
   ],
   'irs990': [
@@ -163,7 +163,64 @@
   <button type="button" class="rc-btn rc-ghost" data-tool-expand hidden>Show matches across all {{ scope }}s</button>
 </div>
 {%- endmacro %}
-{% macro dashboard(ui, reports={}) -%}
+{% macro account_links(ui) -%}
+{% if not ui.preview and ui.access.username %}
+<nav class="rc-dashboard-actions" aria-label="Modules and account access">
+  <a class="rc-inline" href="{{ ui.link('assigned') }}" rel="noreferrer">{{ icon('grid',17) }}My modules and connections</a>
+  {% if ui.access.manager %}
+    <a class="rc-inline" href="{{ ui.link('admin_center') }}" rel="noreferrer">{{ icon('admin',17) }}Administration center</a>
+  {% endif %}
+</nav>
+{% endif %}
+{%- endmacro %}
+{% macro question_picker(ui, reports, starts) -%}
+{# Use the host's actual form links. The main site has a separate, per-request
+   list of integrated reports. Neither path opens a data source on render. #}
+{% set choices = namespace(items=[]) %}
+{% if starts %}
+  {% set choices.items = starts.items|selectattr('report')|list %}
+{% elif not ui.preview %}
+  {% for source, key, question, hint in [
+    ('irs990','ngo_contractors_out','Who did a nonprofit pay?', 'Look up contractors by nonprofit and tax year.'),
+    ('cfor','contributor_payee_search','Who gave or received campaign money?', 'Check a name as a contributor or payee.'),
+    ('cfor','outside_money','Where is outside money going?', 'Find transfer leads statewide without a committee ID.'),
+    ('irs990','olms_vendors_paid','Which vendors did a union pay?', 'Start with a union file number.'),
+    ('legiview','bills','What happened to a bill?', 'Find a measure in a specific session.'),
+    ('edscanner','districts','Which school district should I check?', 'Find a district by state and name.'),
+    ('osint','captures','Which posts have I captured?', 'Review saved matches without contacting providers.')
+  ] %}
+    {% if source in ui.access.modules and key in reports.get(source, ()) %}
+      {% set choices.items = choices.items + [dict(question=question, action=hint, symbol=source, report=true,
+           url=ui.base ~ '/pilot/module/' ~ source ~ '/' ~ key)] %}
+    {% endif %}
+  {% endfor %}
+  {% for source, question, hint in [
+    ('filestore','Where does the document say that?', 'Search the document library for an exact phrase.'),
+    ('legiview-search','Where else is a bill mentioned?', 'Look for a measure in legislative documents.')
+  ] %}
+    {% if source in ui.access.modules %}
+      {% set choices.items = choices.items + [dict(question=question, action=hint, symbol=source,
+           report=false, url=ui.link(source))] %}
+    {% endif %}
+  {% endfor %}
+{% endif %}
+{% if choices.items and not (starts and ui.modules|length == 1 and choices.items|length == 1) %}
+<details class="rc-questions">
+  <summary>{{ icon('help',18) }}Start with a question {{ icon('down',16) }}</summary>
+  <div class="rc-question-list">
+    {% for choice in choices.items %}
+      <a href="{{ choice.url }}"{% if choice.report %} {{ new_tab(ui) }}{% endif %}>
+        {{ module_icon(choice.symbol) }}
+        <span><strong>{{ choice.question }}</strong><small>{{ choice.action }}</small></span>
+        {{ icon('arrow' if choice.report and ui.access.new_tabs else 'right',16) }}
+      </a>
+    {% endfor %}
+  </div>
+  <p>Compare names, dates and roles before saving a citation. A shared name is only a lead.</p>
+</details>
+{% endif %}
+{%- endmacro %}
+{% macro dashboard(ui, reports={}, starts=none) -%}
 {# The offline prototype reserves URL fragments for its own page router. #}
 {% set recent = ui.can_search and not ui.preview %}
 {% if (specialist_url is defined or ui.module_cases|default(false)) and ui.modules and not ui.preview %}{{ quick_directory(ui, reports) }}{% endif %}
@@ -211,10 +268,11 @@
 <section class="rc-section" aria-labelledby="rc-mod-title">
   <div class="rc-line"><h2 id="rc-mod-title">Research modules</h2>
     <div class="rc-start-links">
-      <a class="rc-inline" href="{{ ui.link('guide') }}" data-start-guide>{{ icon('help',17) }}Start with a question</a>
+      <a class="rc-inline" href="{{ ui.link('guide') }}" data-start-guide>{{ icon('help',17) }}Research guide</a>
       <a class="rc-inline" href="{{ ui.link('tools') }}">All tools {{ icon('right',16) }}</a>
     </div>
   </div>
+  {{ question_picker(ui, reports, starts) }}
   <div class="rc-cards">
     {% for m in ui.cards %}
     <article class="rc-module-card tone-{{ m.app_id }}">
@@ -260,6 +318,7 @@
   </form>
 </dialog>
 {% endif %}
+{{ account_links(ui) }}
 {%- endmacro %}
 {% macro record_search(ui,m) -%}
 {% set irs = m.app_id == 'irs990' %}
@@ -493,7 +552,7 @@
       <option value="{{ key }}" data-console-report data-note="{{ note }}">{{ label }}</option>
       {% endfor %}
       {% if 'outside_money' in tools %}
-      <option value="outside_money" data-source="task-outside_money" data-note="Run the report for a committee. Choose Review lead on a result to check IDs and open the campaign form.">Outside money</option>
+      <option value="outside_money" data-source="task-outside_money" data-note="Start statewide without an ID. Try Transfer leads, then Recent outside funding. Or review one committee.">Outside money</option>
       {% endif %}
     </optgroup>
     {% endif %}
@@ -610,9 +669,66 @@
   </dialog>
 </section>
 {%- endmacro %}
+{% macro archive_tasks(ui,m,available) -%}
+{# Show a task only when all its reports are installed. The destination
+   checks the source role and owner before offering any collection action. #}
+{% set law = m.app_id == 'legiview' %}
+{% set paths = [
+  ('Follow a measure', [
+    ('sessions','Session coverage','Check which sessions and record types are available.'),
+    ('bills','Bills and measures','Confirm the session and bill number together.'),
+    ('sponsors','Measure sponsors','Distinguish the chief sponsor from a regular sponsor or a filing notice.')]),
+  ('Verify testimony', [
+    ('hearings','Hearings and agendas','Check the committee and hearing date for the measure.'),
+    ('documents','Testimony and documents','Compare the submitter, organization and stated position.'),
+    ('document_versions','Document versions','Match the document ID and date to the version you reviewed.')])
+] if law else [
+  ('Review a board decision', [
+    ('districts','District directory','Check the district name and state.'),
+    ('board_sources','Board sources','Confirm that the relevant board and dates are covered.'),
+    ('board_meetings','Board meetings','Choose the meeting by district and date.'),
+    ('board_agenda','Board agenda','Compare the motion and vote with the approved minutes.')]),
+  ('Verify a meeting record', [
+    ('board_documents','Board documents','Use the meeting ID to find minutes, packets and attachments.'),
+    ('meeting_versions','Meeting versions','Check when the archive observed each revision.'),
+    ('document_versions','Document versions','Identify the exact file you read and capture its page number.'),
+    ('labor_agreements','Labor agreements','For a contract vote, compare the bargaining unit and effective dates.')])
+] %}
+<section class="rc-guide-start" data-archive-tasks="{{ m.app_id }}" aria-labelledby="rc-archive-tasks">
+  <h2 id="rc-archive-tasks">Start with a task</h2>
+  <div>
+    {% for title, steps in paths %}
+    {% if not steps|map(attribute=0)|reject('in',available)|list %}
+    <details class="rc-walkthrough">
+      <summary>{{ module_icon(m.icon) }}<strong>{{ title }}</strong>{{ icon('down',18) }}</summary>
+      <div><ol>
+        {% for key, label, hint in steps %}
+        <li><a class="rc-inline" href="{{ ui.base }}/pilot/module/{{ m.app_id }}/{{ key }}" {{ new_tab(ui) }}>{{ label }} {{ icon('arrow' if ui.access.new_tabs else 'right',14) }}</a> {{ hint }}</li>
+        {% endfor %}
+      </ol>
+      <p>{{ 'Open the measure and choose Review written testimony.' if law else 'Open a meeting and choose Review meeting evidence.' }} Check the original and record the version you reviewed.{% if ui.can_search %} Copy its reference to review in a private case.{% endif %}</p>
+      </div>
+    </details>
+    {% endif %}
+    {% endfor %}
+    <details class="rc-walkthrough">
+      <summary>{{ module_icon('activity') }}<strong>{{ 'Check the archive' if law else 'Review my activity' }}</strong>{{ icon('down',18) }}</summary>
+      <div>
+        {% if law %}
+        <p>Use Archive summary for totals. If you manage collection, review recent runs and interrupted work before starting another request.</p>
+        {% else %}
+        <p>Use My activity for your district searches. If you manage collection, check the last run and board schedule before starting a sync.</p>
+        {% endif %}
+        <a class="rc-inline" href="{{ ui.launch(m) }}" {{ new_tab(ui) }}>Open {{ m.title }} workspace {{ icon('arrow' if ui.access.new_tabs else 'right',14) }}</a>
+      </div>
+    </details>
+  </div>
+</section>
+{%- endmacro %}
 {% macro hub(ui,m,reports={}) -%}
 {% set viewer = m.app_id in ('filestore','legiview-search') %}
 {% set guided = specialist_url is defined and m.app_id in ('irs990','cfor') and 'ask_database' in reports.get(m.app_id, ()) %}
+{% set archive = specialist_url is defined and m.app_id in ('legiview','edscanner') and reports.get(m.app_id) and not ui.preview %}
 <div class="rc-intro">
   {{ module_icon(m.icon) }}
   <div><h1>{{ m.title }}</h1><p>{{ m.summary }}</p></div>
@@ -621,7 +737,7 @@
   {% else %}
     <span class="rc-tool-actions">
       <button type="button" class="rc-btn" data-browse-tools aria-controls="rc-module-tools" hidden>Browse tools {{ icon('down',16) }}</button>
-      {% set start = 'View sample report' if ui.preview else 'Full tool directory' if m.app_id in ('irs990','cfor') else 'Module home' %}
+      {% set start = 'View sample report' if ui.preview else 'Full tool directory' if m.app_id in ('irs990','cfor') else 'Search the archive' if archive else 'Module home' %}
       <a class="rc-inline" href="{{ ui.launch(m) }}" {{ new_tab(ui) }}{% if guided %} data-specialist-source="directory"{% endif %}>{{ start }} {{ icon('arrow' if ui.access.new_tabs else 'right',16) }}</a>
     </span>
   {% endif %}
@@ -629,6 +745,7 @@
 {% if ui.can_search and m.app_id in ('irs990','cfor') %}
 {{ record_search(ui,m) }}
 {% endif %}
+{% if archive %}{{ archive_tasks(ui,m,reports[m.app_id]) }}{% endif %}
 {% if m.app_id=='legiview' and 'legiview-search' in ui.access.modules %}
 <a class="rc-bridge" href="{{ ui.link('legiview-search') }}">{{ icon('legiview-search') }}<div><strong>Legislative documents</strong><span>Search the full text of indexed legislative records.</span></div>{{ icon('right') }}</a>
 {% endif %}
@@ -682,7 +799,7 @@
 {% endfor %}
 {%- endmacro %}
 {% macro admin(ui) -%}
-<div class="rc-heading"><h1>Administration</h1></div>
+<div class="rc-heading"><h1>Administration</h1>{{ account_links(ui) }}</div>
 <div class="rc-cards">
 {% for key,label,symbol,detail in [('users','Users and access','people','Manage accounts, access and administrator roles.'),('registry','Module registry','grid','Review registrations and manage module availability.'),('audit','Activity history','clock','Review sign-ins and changes to permissions.')] %}
   <a class="rc-card" href="{{ ui.link(key) }}">{{ module_icon(symbol) }}<div><h3>{{ label }}</h3><p>{{ detail }}</p></div>{{ icon('next',17) }}</a>

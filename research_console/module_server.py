@@ -186,6 +186,11 @@ class CampaignFinance(_WorkspaceReports):
                         FlowQueries, ActivityQueries, LawQueries, CampaignSQL)
         super().__init__(source, workspace, readers)
 
+    def outside_snapshot(self):
+        # Same pattern reader and release guard as the single-filer report.
+        require(self.module == CFOR_REPORTS and "outside_money" in self.configured)
+        return self._reader("outside_money")._snapshot
+
     def can_complete(self, tool):
         return self.module == CFOR_REPORTS and tool in self.configured and tool != "ask_database" and (
             tool not in CFOR.tools or tool in ("transactions_search", "contributor_payee_search",

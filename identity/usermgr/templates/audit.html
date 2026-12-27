@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Activity history{% endblock %}
+{% block body %}
+<h1>Activity history</h1><p class="lede">Sign-in events and administrative changes, newest first. Failed attempts use a reference in place of the typed username.</p>
+{% if request.args.get('before') %}<a class="back" href="{{ url_for('manage.activity') }}">{{ icon('back',16) }} Latest events</a>{% endif %}
+<div class="table events"><table aria-label="Activity history">
+<thead><tr><th>Time</th><th>Actor</th><th>Event</th><th>Target</th></tr></thead>
+<tbody>{% for row in events %}
+<tr><td>{{ row.at|stamp }}</td><td data-label="Actor"><bdi>{{ row.actor }}</bdi></td><td data-label="Event">{{ row.event }}</td><td data-label="Target"><bdi>{{ row.target or '—' }}</bdi></td></tr>
+{% else %}<tr><td colspan="4">No events in this period.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if more %}<a class="below" href="{{ url_for('manage.activity',before=events[-1].event_id) }}">Older events {{ icon('arrow',16) }}</a>{% endif %}
+{% endblock %}

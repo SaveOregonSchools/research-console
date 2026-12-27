@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import re
 
 from . import query_activity, query_flows, query_law, query_patterns, query_reporting, query_spending
+from .outside_review import FILING as OUTSIDE_FILING
 from .module_committees import _id
 
 
@@ -102,6 +103,8 @@ _REPORTING = {
 
 def _layout(tool, columns, record):
     """Recognize only the public result layouts, including continuation cells."""
+    if tool == "outside_money" and columns == OUTSIDE_FILING:
+        return "Reported transaction · outside money trail"
     if tool in _FIXED and columns == _FIXED[tool]:
         return ""
     if tool == "reporting_review" and record.get("rule_id") in _REPORTING:
@@ -194,6 +197,10 @@ _LABELS = {
 
 
 def _label(tool, key, record):
+    if tool == "outside_money" and "relationship" in record:
+        if key in ("date", "committee_id", "recipient"):
+            return {"date": "Transaction date", "committee_id": "Other committee ID",
+                    "recipient": "Reporting committee"}[key]
     if key in ("first_date", "last_date"):
         return _DATES[tool][key == "last_date"]
     if key == "observation_date":
@@ -217,6 +224,10 @@ def worksheet(tool, columns, row):
     title = _layout(tool, columns, record)
     committees, transactions, skipped = _references(tool, record)
     fields, caution = _PROFILES[tool]
+    if tool == "outside_money" and columns == OUTSIDE_FILING:
+        fields = ("relationship transaction_id original_id date filed status filer_id recipient committee_id "
+                  "party subtype amount place purpose statement_id source line flags")
+        caution += " Compare the other filings separately. A possible match does not establish use of funds."
     facts = [("Review", title or tool.replace("_", " ").capitalize())]
     facts.extend((_label(tool, k, record), record[k]) for k in fields.split() if record.get(k))
     if skipped:

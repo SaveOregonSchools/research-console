@@ -635,3 +635,22 @@
 }
 .rc-body :is(.rc-irs-review,.rc-cfor-review,.rc-legiview-review,.rc-edscanner-review,.rc-osint-review) { display:flex; flex-wrap:wrap; gap:.5rem .75rem; align-items:center; margin:.65rem 0 }
 :is(.rc-irs-review,.rc-cfor-review,.rc-legiview-review,.rc-edscanner-review,.rc-osint-review) small { flex:1 1 14rem; line-height:1.4 }
+
+/* Dashboard shortcuts */
+.rc-page > nav.rc-dashboard-actions { margin-top:26px; padding-top:12px; border-top:1px solid var(--rc-line); gap:4px 24px }
+.rc-questions { margin-bottom:14px; border:1px solid #cde4df; background:#f1faf7; border-radius:12px }
+.rc-questions summary { display:flex; align-items:center; gap:9px; min-height:44px; padding:8px 17px; font-size:14px; font-weight:600; color:var(--rc-teal); cursor:pointer; list-style:none }
+.rc-questions summary::-webkit-details-marker { display:none }
+.rc-questions summary svg:last-child { margin-left:auto }
+.rc-questions[open] summary svg:last-child { transform:rotate(180deg) }
+.rc-questions summary:hover { text-decoration:underline; text-underline-offset:3px }
+.rc-question-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,305px),1fr)); gap:8px; padding:0 12px }
+.rc-question-list a { display:flex; gap:12px; padding:13px; align-items:flex-start; background:white; border:1px solid var(--rc-line); border-radius:9px; line-height:1.4 }
+.rc-question-list a:hover { border-color:var(--rc-teal) }
+.rc-question-list a > svg { margin:3px 0 0 auto; color:var(--rc-teal); flex:none }
+.rc-question-list .rc-emblem { width:32px; height:32px; border-radius:8px }
+.rc-question-list .rc-emblem svg { width:19px; height:19px }
+.rc-question-list strong { display:block; color:var(--rc-ink); font-size:14px }
+.rc-question-list small,.rc-questions p { display:block; font-size:13px; color:var(--rc-sub); line-height:1.5 }
+.rc-question-list small { margin-top:4px }
+.rc-questions p { padding:10px 17px 12px; margin:0 }

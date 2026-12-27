@@ -1,0 +1,19 @@
+{% from "unified/icons.html" import mark,icon %}
+{% from "unified/landscape.html" import landscape %}
+{% macro entry(home, preview=false) -%}
+<div class="rc-entry">
+  <div class="rc-cover">
+    {{ landscape("auth") }}
+    <a class="rc-wordmark" href="{{ home }}">{{ mark(40) }}Research Console</a>
+    <div class="rc-caption">
+      <span>Oregon</span><h2>Follow the evidence.</h2>
+      <p>Trace connections across public records and keep the sources behind your findings.</p>
+    </div>
+    <div class="rc-geotag">{{ icon('map',16) }} Cascade Range <span>45°22′ N &nbsp; 121°42′ W</span></div>
+  </div>
+  <div class="rc-entryside">
+    <main class="rc-signin" id="main">{{ caller() }}</main>
+    <div class="rc-authfoot">{{ icon('lock',15) }}{{ 'Offline preview · Fictional accounts only' if preview else 'Private workspace · Authorized access only' }}</div>
+  </div>
+</div>
+{%- endmacro %}

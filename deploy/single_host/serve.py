@@ -3,13 +3,16 @@
 Start in an isolated service interpreter with -IB. No ambient RC variables,
 service fallbacks, production case imports or plugin discovery.
 """
+from hashlib import sha256
 from importlib import metadata, util
 import logging
 import os
 from pathlib import Path
 import re
 import socket
+import stat
 import sys
+from uuid import UUID
 
 
 def _operator():
@@ -22,12 +25,47 @@ def _operator():
 
 
 profile = _operator()
+TRAINING = "research_console.fictional_training"
+
+
+def training(config):
+    """Recognize the generated sample once at startup, never from client input.
+
+    This is a presentation hint. Account setup independently verifies the
+    retained sample pin. The report process does not read account settings.
+    """
+    sources = config["sources"]
+    if sources.keys() != {"irs", "union", "cfor"}:
+        return False
+    installation = config["installation"]
+    ident = UUID(installation)
+    root = Path(sources["irs"]["path"]).parent
+    if (ident.version != 4 or root.name != "rc-fictional"
+            or any(record != dict(path=str(root / (key + ".db")), label=f"fictional-{key}-{ident.hex[:12]}")
+                   for key, record in sources.items())):
+        return False
+
+    # Limit checks to that exact three-file sample. No production queries,
+    # schema inspection or directory discovery on other configurations.
+    profile.plain(root, folder=True, private=True)
+
+    def read(name, limit):
+        path = root / name
+        data = profile.read(path, limit, private=True)
+        profile.require(not path.lstat().st_mode & stat.S_IWUSR, "writable sample")
+        return data
+
+    settings = dict(installation=installation, sources=sources)
+    hashes = {key: sha256(read(key + ".db", 1048576)).hexdigest() for key in sources}
+    expected = dict(kind="fictional-finance-v1", settings=settings, sha256=hashes)
+    profile.require(read("fictional.json", 16384) == profile.encode(expected), "changed sample")
+    return True
 
 
 def accepts(env, origin, routes):
     method = env.get("REQUEST_METHOD")
     path = env.get("PATH_INFO")
-    if (env.get("REMOTE_ADDR") != "127.0.0.1" or env.get("HTTP_HOST") != origin.removeprefix("https://")
+    if (TRAINING in env or env.get("REMOTE_ADDR") != "127.0.0.1" or env.get("HTTP_HOST") != origin.removeprefix("https://")
             or env.get("REQUEST_URI") != path or env.get("SCRIPT_NAME") or env.get("QUERY_STRING")
             or path not in routes or any(k.startswith("HTTP_") and k not in (
                 "HTTP_HOST", "HTTP_COOKIE", "HTTP_CONNECTION", "HTTP_ORIGIN", "HTTP_X_RC_PROXY") for k in env)):
@@ -41,7 +79,7 @@ def accepts(env, origin, routes):
             and env.get("HTTP_ORIGIN") in (None, origin))
 
 
-def guard(app, origin, routes):
+def guard(app, origin, routes, *, sample=False):
     # Raw URI and method checks are repeated at this boundary. The wrapped
     # module_server alone authenticates cookies, proxies, grants and workspaces.
     def serve(env, respond):
@@ -49,6 +87,8 @@ def guard(app, origin, routes):
             respond("403 Forbidden", [("Content-Length", "0"), ("Cache-Control", "private, no-store"),
                                       ("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")])
             return [b""]
+        if sample and env["PATH_INFO"] == "/":
+            env = {**env, TRAINING: True}
         return app(env, respond)
     return serve
 
@@ -67,7 +107,7 @@ def application(config):
     from research_console import module_server
     profile.require(Path(module_server.__file__).resolve(strict=True) ==
                     runtime / "research_console/module_server.py", "unexpected module")
-    return guard(module_server.application(), config["origin"], routes)
+    return guard(module_server.application(), values["RC_ORIGIN"], routes, sample=training(config))
 
 
 def listener(app, port):
@@ -84,6 +124,11 @@ def listener(app, port):
     try:
         if os.name == "nt":
             stream.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        elif sys.platform == "linux":
+            # nginx closes each upstream after a response. Let a replacement
+            # bind while those closed connections drain. Never share a live
+            # listener (SO_REUSEPORT) or change the loopback-only address.
+            stream.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         stream.bind(("127.0.0.1", port))
         stream.listen(32)
         return waitress.create_server(

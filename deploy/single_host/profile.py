@@ -11,6 +11,7 @@ import re
 import secrets
 import stat
 import sys
+from textwrap import indent
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -146,11 +147,17 @@ def addresses(cfg):
             and all(re.fullmatch("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
                     for label in authority.split(".")), "manager address")
     origin = cfg["origin"]
-    host = urlsplit(origin)
+    host = urlsplit(report_origin(cfg))
     require(host.port and 1024 <= host.port <= 65535 and host.port not in RESERVED
-            and origin == cfg["manager"] + ":" + str(host.port), "console address")
+            and (origin == cfg["manager"] or origin == cfg["manager"] + ":" + str(host.port)),
+            "console address")
     require(type(cfg["port"]) is int and 1024 <= cfg["port"] <= 65535
             and cfg["port"] not in RESERVED | {host.port}, "private port")
+
+
+def report_origin(cfg):
+    """The report worker retains its registration authority behind a shared HTTPS edge."""
+    return cfg["manager"] + ":8453" if cfg["origin"] == cfg["manager"] else cfg["origin"]
 
 
 def separate(paths):
@@ -165,6 +172,18 @@ def paths(cfg):
         Path(record["path"]) for record in cfg["sources"].values()]
 
 
+def publication(key, path, label):
+    """Shared by the offline wizard and every host profile check."""
+    require(type(label) is str and re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,47}", label), "snapshot label")
+    if key == "osint":
+        plain(path, folder=True, private=True)
+        require(read(path / ".osint-release", 100, private=True)
+                == ("rc-osint-v1:" + label + "\n").encode("ascii"), "published captures only")
+    else:
+        require(plain(path).st_size >= 100 and not any(os.path.lexists(str(path) + suffix)
+                for suffix in ("-journal", "-wal", "-shm", ".schedule-r.db")), "open or missing snapshot")
+
+
 def validate(cfg):
     require(type(cfg) is dict and cfg.keys() == KEYS
             and all(type(cfg[k]) is str for k in KEYS - {"port", "sources"}))
@@ -177,8 +196,7 @@ def validate(cfg):
             and ("union" not in sources or "irs" in sources), "source configuration")
     for record in sources.values():
         require(type(record) is dict and record.keys() == {"path", "label"}
-                and type(record["path"]) is type(record["label"]) is str
-                and re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,47}", record["label"]), "snapshot")
+                and type(record["path"]) is type(record["label"]) is str, "snapshot")
     inputs = paths(cfg)
     separate(inputs)
     root, cases, proxy, directory = inputs[:4]
@@ -188,14 +206,7 @@ def validate(cfg):
     modules = selected(root / "registry")
     require(all(SOURCES[key] in modules for key in sources), "uninstalled source")
     for key, src in sources.items():
-        path = Path(src["path"])
-        if key == "osint":
-            plain(path, folder=True, private=True)
-            require(read(path / ".osint-release", 100, private=True)
-                    == ("rc-osint-v1:" + src["label"] + "\n").encode("ascii"), "published captures only")
-        else:
-            require(plain(path).st_size >= 100 and not any(os.path.lexists(str(path) + suffix)
-                    for suffix in ("-journal", "-wal", "-shm", ".schedule-r.db")), "open or missing snapshot")
+        publication(key, Path(src["path"]), src["label"])
     first, second = (read(file, 43, private=True) for file in (proxy, directory))
     require(all(re.fullmatch(rb"[A-Za-z0-9_-]{43}", key) for key in (first, second))
             and not secrets.compare_digest(first, second), "distinct private credentials")
@@ -218,12 +229,14 @@ def environment(config):
     """Complete RC environment for a fresh, single module_server process."""
     validate(config)
     values = {
-        "RC_ORIGIN": config["origin"], "RC_MANAGER_ORIGIN": config["manager"],
+        "RC_ORIGIN": report_origin(config), "RC_MANAGER_ORIGIN": config["manager"],
         "RC_INSTALLATION": config["installation"], "RC_MODULE_REPORTS": "expanded",
         "RC_MODULE_REGISTRY": str(Path(config["release"]) / "registry"),
         "RC_MODULE_CASES": config["cases"], "RC_MODULE_PROXY_FILE": config["proxy_file"],
         "RC_MODULE_DIRECTORY_FILE": config["directory_file"],
     }
+    if config["origin"] == config["manager"]:
+        values["RC_SITE_443"] = "1"
     for key, source in config["sources"].items():
         prefix = "RC_MODULE_" + key.upper()
         values[prefix + ("_ROOT" if key == "osint" else "_DB")] = source["path"]
@@ -260,25 +273,20 @@ def _pattern(paths):
     return "^" + MOUNT + "/(" + "|".join(p[1:].replace(".", "[.]") for p in paths) + ")$"
 
 
-def nginx(config, key):
-    paths = routes(config)
-    admitted = _pattern(paths)
-    writes = _pattern([p for p, post in paths.items() if post])
-    manager = urlsplit(config["manager"]).netloc
-    console = urlsplit(config["origin"]).netloc
-    # No values here may introduce an nginx variable or directive.
-    key = key.as_posix()
-    require(re.fullmatch(r"(?:[A-Za-z]:)?/[A-Za-z0-9 _./#!{}-]+", key), "unsafe include path")
+_HEADERS = """add_header Cache-Control "private, no-store" always;
+add_header Referrer-Policy "same-origin" always;
+add_header X-Robots-Tag "noindex, nofollow" always;
+add_header X-Content-Type-Options nosniff always;"""
+
+
+def _legacy_server(console):
     return f"""# M227. Include in one dedicated, private HTTPS server for {console}.
 # The proxy header include is private and staged separately.
 absolute_redirect off;
 server_tokens off;
 access_log off;
 error_log {"NUL" if os.name == "nt" else "/dev/null"};
-add_header Cache-Control "private, no-store" always;
-add_header Referrer-Policy "same-origin" always;
-add_header X-Robots-Tag "noindex, nofollow" always;
-add_header X-Content-Type-Options nosniff always;
+{_HEADERS}
 if ($scheme != https) {{ return 403; }}
 if ($http_host != "{console}") {{ return 403; }}
 if ($http_authorization != "") {{ return 403; }}
@@ -292,7 +300,48 @@ if ($http_transfer_encoding != "") {{ return 403; }}
 if ($args != "") {{ return 403; }}
 location = / {{ return 302 {MOUNT}/; }}
 location = {MOUNT} {{ return 308 {MOUNT}/; }}
-location = /_rc_single_check {{
+"""
+
+
+def _site_server(manager):
+    # The report-only kit is standalone. Only a combined site may import
+    # the account routing from the same trusted installer.
+    root = Path(__file__).resolve(strict=True).parents[2]
+    plain(root / "deploy/console_install/accounts_proxy.py")
+    if __name__ == "__main__":
+        require(sys.flags.no_site, "use -IBS to render the combined site")
+        sys.path.insert(0, str(root))
+    from deploy.console_install import accounts_proxy
+    require(Path(accounts_proxy.__file__).resolve(strict=True) == root / "deploy/console_install/accounts_proxy.py",
+            "unexpected account renderer")
+    return accounts_proxy.nginx(manager, combined=True).decode("ascii")
+
+
+def nginx(config, key):
+    paths = routes(config)
+    admitted = _pattern(paths)
+    writes = _pattern([p for p, post in paths.items() if post])
+    manager = urlsplit(config["manager"]).netloc
+    console = urlsplit(config["origin"]).netloc
+    worker = urlsplit(report_origin(config)).netloc
+    # No values here may introduce an nginx variable or directive.
+    key = key.as_posix()
+    require(re.fullmatch(r"(?:[A-Za-z]:)?/[A-Za-z0-9 _./#!{}-]+", key), "unsafe include path")
+    shared = manager == console
+    server = _site_server(manager) if shared else _legacy_server(console)
+    # The shared server must allow exact account queries and bearer API requests.
+    # Apply the separate report policy here. Validate the real browser Origin
+    # first, before translating it to the grant-scoped worker's authority.
+    checks = f"""    if ($http_authorization != "") {{ return 403; }}
+    if ($http_x_rc_directory_nonce != "") {{ return 403; }}
+    if ($args != "") {{ return 403; }}
+{indent(_HEADERS, '    ')}
+""" if shared else ""
+    fallback = "" if shared else "location / { return 404; }\n"
+    translate = f"""    set $rc_report_origin "";
+    if ($http_origin = "https://{console}") {{ set $rc_report_origin "https://{worker}"; }}
+""" if shared else ""
+    return f"""{server}location = /_rc_single_check {{
     internal;
     proxy_pass http://127.0.0.1:5190/internal/check/research-console;
     proxy_method GET;
@@ -316,13 +365,13 @@ location @rc_single_login {{
     return 302 https://{manager}/usermgr/launch/research-console;
 }}
 location ^~ {MOUNT}/ {{
-    if ($request_uri !~ "{admitted}") {{ return 404; }}
+{checks}    if ($request_uri !~ "{admitted}") {{ return 404; }}
     if ($request_method !~ "^(GET|HEAD|POST)$") {{ return 403; }}
     set $rc_single_post "$request_method|$http_origin|$http_content_type|$http_content_length";
     if ($rc_single_post !~ "^(?:POST[|]https://{console.replace('.', '[.]')}[|]application/x-www-form-urlencoded[|][1-9][0-9]{{0,3}}|(?:GET|HEAD)[|](?:https://{console.replace('.', '[.]')})?[|][|]0?)$") {{ return 403; }}
     set $rc_single_action "$request_method|$request_uri";
     if ($rc_single_action !~ "^(?:(?:GET|HEAD)[|]|POST[|]{writes[1:]})") {{ return 403; }}
-    client_max_body_size 8k;
+{translate}    client_max_body_size 8k;
     client_body_buffer_size 16k;
     satisfy all;
     auth_request /_rc_single_check;
@@ -331,9 +380,9 @@ location ^~ {MOUNT}/ {{
     proxy_http_version 1.1;
     proxy_pass_request_headers off;
     proxy_set_header Connection close;
-    proxy_set_header Host {console};
+    proxy_set_header Host {worker};
     proxy_set_header Cookie $http_cookie;
-    proxy_set_header Origin $http_origin;
+    proxy_set_header Origin {"$rc_report_origin" if shared else "$http_origin"};
     proxy_set_header Content-Type $http_content_type;
     proxy_set_header Content-Length $http_content_length;
     include "{key}";
@@ -351,8 +400,7 @@ location ^~ {MOUNT}/ {{
     proxy_connect_timeout 3s;
     proxy_read_timeout 45s;
 }}
-location / {{ return 404; }}
-""".encode("ascii")
+{fallback}""".encode("ascii")
 
 
 def write_new(path, body):

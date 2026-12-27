@@ -1,0 +1,417 @@
+{# Public campaign evidence only. The host issues all navigation receipts. #}
+{% set views = {'dollars':'Outside dollars', 'share':'Outside share', 'transfers':'Transfer leads', 'patterns':'Donor and vendor patterns'} %}
+{% set filters = {
+  'all':'All transfer leads', 'recent':'Recent outside funding', 'same':'Unique same-date match',
+  'possible':'Possible match on another date', 'ambiguous':'Competing matches',
+  'missing':'No visible counterpart in window', 'reverse':'Reverse transfer',
+  'concentrated':'One contributor supplied at least half of prior outside cash'
+} %}
+{% macro dollars(amount) -%}${{ '{:,.2f}'.format(amount|float) }}{%- endmacro %}
+{% macro days(n) -%}{{ n }} day{{ '' if n == '1' else 's' }}{%- endmacro %}
+
+{% macro lookup(finder) -%}
+  <details class="mh-om om-finder"{% if finder.term or finder.error or finder.selected %} open{% endif %}>
+    <summary>Find a committee ID</summary>
+    <form class="mh-line" method="post" autocomplete="off">
+      {{ hidden('committee_lookup', finder.issue('committee_lookup')) }}
+      <label>Committee name or exact ID
+        <input name="term" value="{{ finder.term }}" maxlength="80" spellcheck="false" required aria-describedby="om-find-hint">
+        <small id="om-find-hint">Include leading zeros. Search before filling the report, or enter the ID yourself below.</small>
+      </label>
+      <button class="rc-btn rc-ghost">Find committee</button>
+    </form>
+    {% if finder.error %}<p role="alert" class="mh-warning">{{ finder.error }}</p>
+    {% elif finder.selected %}<p role="status">Selected <bdi>{{ finder.selected }}</bdi>. Check the ID before running the report.</p>
+    {% elif finder.term %}
+      {% if finder.matches %}
+        <p role="status">Check names, dates and IDs before choosing a registration. Similar names can belong to different committees.</p>
+        <ul class="mh-list">
+        {% for match in finder.matches %}
+          <li class="rc-line">
+            <div>
+              <strong><bdi>{{ match.name }}</bdi> · #{{ match.id }}</strong>
+              {% if match.aliases %}<p>Also reported as <bdi>{{ match.aliases }}</bdi></p>{% endif %}
+              <small>{{ match.committee_type or 'Type unavailable' }} · {{ match.start or 'Start unknown' }} to {{ match.end or 'no end shown' }}
+                {% if match.statement_id %} · Statement {{ match.statement_id }}{% endif %}</small>
+            </div>
+            <form method="post">{{ hidden('committee_select', finder.issue('committee_select', match.id)) }}
+              <button class="rc-btn rc-ghost">Use #{{ match.id }}</button>
+            </form>
+          </li>
+        {% endfor %}
+        </ul>
+        {% if finder.truncated %}<p class="mh-warning">More matches are available. Narrow the name or enter the exact ID.</p>{% endif %}
+      {% else %}<p role="status">No matching registration found. Try another spelling or enter the ID manually.</p>{% endif %}
+    {% endif %}
+  </details>
+{%- endmacro %}
+
+{% macro discovery(o) -%}
+  {% set v = o['values'] %}
+  <p class="mh-tag">Snapshot · {{ o.release }}{% if o.last %} · Reported transaction dates {{ o.first }} to {{ o.last }}{% endif %}</p>
+  {% if review_links and review_links.outside_money %}
+    <a class="rc-inline" href="{{ review_links.outside_money }}" target="_blank" rel="noopener noreferrer">Advanced tools and maps ↗</a>
+  {% endif %}
+  {% if o.error %}<p class="mh-warning" role="alert">{{ o.error }}</p>{% endif %}
+  <details class="mh-panel mh-om om-choice rc-section" data-om-find name="om-task"{% if not o.manual and not o.results %} open{% endif %}>
+    <summary>Find PACs to review{% if o.results %} · Change dates and filters{% endif %}</summary>
+    <p>Compare Oregon political action committees statewide. No committee ID needed.</p>
+    {% if o.last %}
+    <form method="post" autocomplete="off" class="mh-line om-query">
+      {{ hidden('pac_run', o.issue('pac_run')) }}
+      <fieldset class="om-views">
+        <legend>Compare PACs by</legend>
+        {% for k, label in views.items() %}
+          <label><input type="radio" name="view" value="{{ k }}"{% if v.view == k %} checked{% endif %}>{{ label }}</label>
+        {% endfor %}
+      </fieldset>
+      <label>From<input type="date" name="start_date" value="{{ v.start_date }}" min="{{ o.first }}" max="{{ o.last }}" required></label>
+      <label>Through<input type="date" name="end_date" value="{{ v.end_date }}" min="{{ o.first }}" max="{{ o.last }}" required></label>
+      <button class="rc-btn">{{ icon('search',17) }} Run</button>
+      <details class="om-advanced"{% if o.error %} open{% endif %}>
+        <summary>Advanced filters and time windows</summary>
+        <fieldset class="om-fields">
+          <legend>Optional limits</legend>
+          <label>Recipient committee ID<input name="committee_id" value="{{ v.committee_id }}" maxlength="32" inputmode="numeric" pattern="[0-9]+">
+            <small>Preserve leading zeros. Use Review a committee to find an ID.</small>
+          </label>
+          <label>Contributor location<input name="location" value="{{ v.location }}" maxlength="48" spellcheck="false">
+            <small>Use a state code or country. Shares still include cash from all locations.</small>
+          </label>
+        </fieldset>
+        <fieldset class="om-fields">
+          <legend>Transfer leads</legend>
+          <label>Minimum outside dollars<input name="min_cash" type="number" min="0" max="9999999999.99" step="0.01" value="{{ v.min_cash }}" required></label>
+          <label>Minimum outside share (%)<input name="min_share" type="number" min="0" max="100" step="0.01" value="{{ v.min_share }}" required></label>
+          <label>Evidence filter<select name="filter">
+            {% for k, label in filters.items() %}<option value="{{ k }}"{% if v.filter == k %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select></label>
+          <label>Order transfers by<select name="sort">
+            <option value="gross"{% if v.sort == 'gross' %} selected{% endif %}>Gross receipts</option>
+            <option value="share"{% if v.sort == 'share' %} selected{% endif %}>Share of all cash</option>
+          </select></label>
+        </fieldset>
+        <p class="rc-quiet">Both minimums apply to the sender’s earlier cash receipts. Keep at least one above zero. Evidence filters and transfer order apply to Transfer leads.</p>
+        <fieldset class="om-fields">
+          <legend>Evidence windows</legend>
+          <label>Match within ± days<input name="window" type="number" min="0" max="14" value="{{ v.window }}" required></label>
+          <label>Recent check minimum ($)<input name="check_amount" type="number" step="0.01" min="0.01" max="9999999999.99" value="{{ v.check_amount }}" required></label>
+          <label>Days before transfer<input name="recent_days" type="number" min="1" max="30" value="{{ v.recent_days }}" required></label>
+          <label>Days to follow payments<input name="follow" type="number" min="1" max="60" value="{{ v.follow }}" required></label>
+        </fieldset>
+      </details>
+    </form>
+    <p class="rc-quiet">For a shorter list, run <strong>Transfer leads</strong>, then choose <strong>Recent outside funding</strong>. Choose up to 366 days, including both dates. Reported addresses cannot establish the origin of funds.</p>
+    {% endif %}
+  </details>
+{%- endmacro %}
+
+{% macro act(o, action, text, payload=none, primary=false, description='') -%}
+  <form method="post">{{ hidden(action, o.issue(action, payload)) }}
+    <button class="rc-btn{% if not primary %} rc-ghost{% endif %}"{% if description %} aria-label="{{ text }}, {{ description }}"{% endif %}>{{ text }}</button>
+  </form>
+{%- endmacro %}
+
+{% macro pager(o, result, part=false) -%}
+  {% if result.pages > 1 %}
+    <nav class="rc-line om-pager" aria-label="{{ 'Trail' if part else 'Ranking' }} pages">
+      {% set step = 'pac_part' if part else 'pac_change' %}
+      {% if result.page > 1 %}{{ act(o, step, 'Previous page', result.page-1 if part else dict(page=result.page-1)) }}{% endif %}
+      <span>Page {{ result.page }} of {{ result.pages }}</span>
+      {% if result.page < result.pages %}{{ act(o, step, 'Next page', result.page+1 if part else dict(page=result.page+1)) }}{% endif %}
+    </nav>
+  {% endif %}
+{%- endmacro %}
+
+{% macro scope(o) -%}
+  {% set v = o['values'] %}
+  <p class="mh-tag">{{ v.start_date }} to {{ v.end_date }} · {{ views[v.view] }}
+    {% if v.committee_id %} · Recipient #{{ v.committee_id }}{% endif %}
+    {% if v.location %} · Location <bdi>{{ v.location }}</bdi>{% endif %}
+    {% if v.view == 'transfers' %}{% if v.filter != 'all' %} · {{ filters[v.filter] }}{% endif %} · By {{ 'share' if v.sort == 'share' else 'gross receipts' }}{% endif %}
+    {% if o.results and o.results.pages > 1 and not o.trail %} · Page {{ o.results.page }} of {{ o.results.pages }}{% endif %}
+  </p>
+  {% if v.view == 'transfers' and v.filter == 'recent' and not o.trail %}
+    <p>The sender reported at least one outside receipt of {{ dollars(v.check_amount) }} or more within the prior {{ days(v.recent_days) }}.</p>
+  {% endif %}
+  {% if v.location %}<p>The location filter limits direct outside dollars. For transfer leads, the sender must have a prior receipt there. Shares still use all eligible cash.</p>{% endif %}
+  {% set warnings = o.results.warnings if o.results else () %}
+  {% if warnings and not o.trail %}<p class="mh-warning">{{ warnings|join(' ') }}</p>{% endif %}
+  <details class="om-rules">
+    <summary>{{ 'Coverage limits and how to read the evidence' if o.trail and warnings else 'How to read the evidence' }}</summary>
+    {% if o.trail and warnings %}<p class="mh-warning">{{ warnings|join(' ') }}</p>{% endif %}
+    <p>Compare filings within ±{{ days(v.window) }}. Check for at least {{ dollars(v.check_amount) }} in a single outside receipt during the preceding {{ days(v.recent_days) }}. Follow reverse transfers and vendor payments for {{ days(v.follow) }}.</p>
+    <p>Direct outside cash comes from addresses reported outside Oregon. The denominator includes all eligible positive cash contributions, even when a location is missing, conflicting or unitemized. In-kind contributions and returns are separate.</p>
+    <p>For a transfer lead, a PAC reported cash from another committee at an Oregon address. The sender reported at least {{ dollars(v.min_cash) }} outside and {{ v.min_share }}% outside from the selected start through the day before the receipt. A recent check is a separate test.</p>
+    <p>Each qualifying receipt counts once. Two transfers can share earlier funding. Never add outside cash to transfers, allocate it to a recipient or subtract a reverse payment. Oregon receipts, earlier balances and incomplete periods can change the picture.</p>
+    <p>Compare the directed IDs, exact amounts and both dates. A possible match, similar names or common vendor can have other explanations, including recurring shared services. Filings alone cannot demonstrate citizenship, ultimate origin, earmarking, coordination, misconduct or spending on a particular race.</p>
+  </details>
+{%- endmacro %}
+
+{% macro ranking(o) -%}
+  {% set v = o['values'] %}{% set r = o.results %}
+  <section class="mh-panel mh-om om-results rc-section" aria-labelledby="om-ranking">
+    <div class="rc-line">
+      <h2 id="om-ranking" tabindex="-1" autofocus aria-live="polite">{{ r.count }} PAC{{ '' if r.count == 1 else 's' }}{% if v.view == 'transfers' %} · {{ r.transfers }} distinct transfer{{ '' if r.transfers == 1 else 's' }} · {{ r.gross }} gross{% endif %}</h2>
+      {% if r.rows %}{{ act(o, 'pac_csv', 'Download ranking (CSV)') }}{% endif %}
+    </div>
+    <nav class="om-actions" aria-label="Switch ranking">
+      {% for k, label in views.items() %}
+        {% if v.view == k %}<strong aria-current="true">{{ label }}</strong>
+        {% else %}{{ act(o, 'pac_change', label, dict(view=k, filter='all', sort='gross', page=1)) }}{% endif %}
+      {% endfor %}
+    </nav>
+    {% if v.view == 'transfers' %}
+      <div class="om-actions">
+        {% if v.filter != 'recent' %}{{ act(o, 'pac_change', 'Recent outside funding', dict(filter='recent', page=1), true) }}{% endif %}
+        {% if v.filter != 'all' %}{{ act(o, 'pac_change', 'Clear filter', dict(filter='all', page=1)) }}{% endif %}
+        {% if v.sort == 'share' %}{{ act(o, 'pac_change', 'Sort by gross receipts', dict(sort='gross', page=1)) }}
+        {% else %}{{ act(o, 'pac_change', 'Sort by share', dict(sort='share', page=1)) }}{% endif %}
+      </div>
+      <p>The sender’s earlier cash included at least {{ dollars(v.min_cash) }} and {{ v.min_share }}% reported outside Oregon. These transfers show gross receipts. Earlier funding cannot be assigned to a specific transfer.</p>
+    {% elif v.view == 'patterns' %}
+      <p>Look for equal same-day receipts from one outside contributor followed by equal payments to a common vendor. Shared services can produce this pattern without a transfer between committees.</p>
+    {% else %}
+      <p>Compare direct contributions reported outside Oregon with each PAC’s total cash receipts, including unknown locations.</p>
+    {% endif %}
+    {{ scope(o) }}
+    <ol class="om-rows" aria-label="PAC ranking">
+      {% for row in r.rows %}
+        <li>
+          <div class="om-item">
+            <span class="om-rank">{{ row.rank }}</span>
+            <div>
+              <h3><bdi>{{ row.name }}</bdi> <span class="om-id">#{{ row.id }}</span></h3>
+              <p>{{ row.reason }}</p>
+              <details>
+                <summary>Direct receipts by location</summary>
+                <p>{{ 'Selected locations' if v.location else 'All locations' }} · Other US {{ row.domestic }} · International {{ row.international }}</p>
+                <p>Unknown {{ row.unknown }} across all receipts</p>
+                <p>Reported outside Oregon{% if v.location %} in this selection{% endif %} · {{ row.direct }} of {{ row.total }} cash.</p>
+              </details>
+            </div>
+          </div>
+          <div class="om-metric">
+            {% if v.view == 'patterns' %}
+              <strong>{{ row.patterns }} pattern{{ '' if row.patterns == 1 else 's' }}</strong>
+              <small>{{ row.direct }} direct outside of {{ row.total }} cash</small>
+            {% else %}
+              <strong>{{ row.amount }} · {{ row.share }}</strong>
+              <small>{{ 'Gross transfers' if v.view == 'transfers' else 'Direct outside' }} of {{ row.total }} cash</small>
+            {% endif %}
+          </div>
+          {{ act(o, 'pac_trail', 'Follow the money', row.id, false, row.name ~ ' #' ~ row.id) }}
+        </li>
+      {% else %}
+        <li><p role="status">No PACs matched these filters. Review the dates and remove a filter to broaden the comparison.</p></li>
+      {% endfor %}
+    </ol>
+    {{ pager(o, r) }}
+  </section>
+{%- endmacro %}
+
+{% macro review(item, label, primary=false) -%}
+  {% if item.save_ticket and ui.module_cases %}
+    <form method="post" target="_blank" rel="noopener">{{ hidden('review', item.save_ticket) }}
+      <button class="rc-btn{% if not primary %} rc-ghost{% endif %}">{{ label }} ↗</button>
+    </form>
+  {% elif item.signed and not ui.module_cases %}
+    <form method="post" action="{{ ui.mount }}/review/cfor" target="_blank" rel="noopener">
+      <input type="hidden" name="selection" value="{{ item.signed }}">
+      <button class="rc-btn{% if not primary %} rc-ghost{% endif %}">{{ label }} ↗</button>
+    </form>
+  {% endif %}
+{%- endmacro %}
+
+{% macro party(role, name, number) -%}
+  <span class="om-node">
+    <small>{{ role }}{% if number %} · #{{ number }}{% endif %}</small>
+    <bdi>{{ name or 'Party unavailable' }}</bdi>
+  </span>
+{%- endmacro %}
+
+{% macro filing_card(f, opened, anchor) -%}
+  <li data-om-record="{{ f.id }}"{% if f.id == anchor %} class="om-anchor"{% endif %}>
+    <details{% if opened %} open{% endif %}>
+      <summary>
+        <span class="om-stamp">
+          <time{% if f.date %} datetime="{{ f.date }}"{% endif %}>{{ f.date or 'Date unavailable' }}</time>
+          <small>Reported {{ 'payment' if f.outgoing else 'receipt' }}</small>
+        </span>
+        <span class="om-flow">
+          {% if f.outgoing %}{{ party('From', f.filer, f.filer_id) }}
+          {% else %}{{ party('From', f.party, f.party_id) }}{% endif %}
+          <strong>{{ f.amount }}<span class="om-arrow" aria-hidden="true"></span></strong>
+          {% if f.outgoing %}{{ party('To', f.party, f.party_id) }}
+          {% else %}{{ party('To', f.filer, f.filer_id) }}{% endif %}
+        </span>
+        <span class="om-event">{{ f.label }}{% if f.place %} · <bdi>{{ f.place }}</bdi>{% endif %}{% if f.flags %} · Check filing flags{% endif %}</span>
+        <span class="om-expand">Filing details · Transaction {{ f.id }}</span>
+      </summary>
+      {% if f.purpose %}<p>Reported purpose · <bdi>{{ f.purpose }}</bdi></p>{% endif %}
+      {% if f.flags %}<p class="mh-warning">{{ f.flags }}</p>{% endif %}
+      <dl class="om-facts">
+        {% for key,val in [
+          ('Transaction ID', f.id), ('Original ID', f.original_id), ('Transaction date', f.date),
+          ('Filed', f.filed), ('Status', f.status), ('Transaction type', f.subtype), ('Statement ID', f.statement_id),
+          ('Committee type', f.committee_type), ('Election on statement', f.election), ('Office on statement', f.office),
+          ('Reporting committee', f.filer), ('Filer ID', f.filer_id), ('Other party', f.party),
+          ('Other committee ID', f.party_id), ('City', f.city), ('State', f.state),
+          ('Country', f.country), ('Source reference', f.source)
+        ] %}<div><dt>{{ key }}</dt><dd><bdi>{{ val or 'Unavailable' }}</bdi></dd></div>{% endfor %}
+      </dl>
+      <div class="om-actions">
+        {% if f.filing_ticket and not opened %}
+          <form method="post" target="_blank" rel="noopener">{{ hidden('pac_filing', f.filing_ticket) }}
+            <button class="rc-btn rc-ghost">Open filing ↗</button></form>
+        {% endif %}
+        {% if f.review_ticket %}
+          <form method="post" target="_blank" rel="noopener">{{ hidden('inspect_lead', f.review_ticket) }}
+            <button class="rc-btn rc-ghost">Review lead ↗</button></form>
+        {% endif %}
+        {{ review(f, 'Review filing for case') }}
+      </div>
+      {% if opened and f.paths %}
+        <section class="om-next">
+          <h4>Follow this filing</h4>
+          <p>Review the prefilled report before searching. A shared name alone cannot establish identity. Shortcuts expire after 60 seconds.</p>
+          <div class="om-actions">
+            {% for url, label, code in f.paths %}
+              <form method="post" action="{{ url }}" target="_blank" rel="noopener">
+                {{ hidden('prepare', code) }}
+                <button class="rc-btn rc-ghost">{{ label }} ↗</button>
+              </form>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
+    </details>
+  </li>
+{%- endmacro %}
+
+{% macro timeline(filings, opened=false, anchor=none) -%}
+  <ol class="om-ledger" aria-label="Reported transactions by date">
+    {% for f in filings|sort(attribute='date') %}{{ filing_card(f, opened, anchor) }}{% endfor %}
+  </ol>
+{%- endmacro %}
+
+{% macro prepare_group(entry) -%}
+  {% if entry.trail_review %}
+    <form method="post" target="_blank" rel="noopener">{{ hidden('trail_review', entry.trail_review) }}
+      <button class="rc-btn">Review trail for case ↗</button>
+    </form>
+  {% endif %}
+{%- endmacro %}
+
+{% macro connection(entry, opened) -%}
+  <article class="mh-panel rc-section">
+    <div class="rc-line">
+      <h3>{{ entry.title }}</h3>
+      <div class="om-actions">
+        {% if not opened %}{{ prepare_group(entry) }}{% endif %}
+        {{ review(entry, 'Review lead for case') }}
+      </div>
+    </div>
+    {% if entry.reason %}<p>{{ entry.reason }}</p>{% endif %}
+    {% if entry.kind == 'transfer' %}
+      <p class="om-possible"><strong>Possible link</strong>
+        {% if entry.alternatives %}The sender also reported {{ entry.alternatives[0] }} from Oregon and {{ entry.alternatives[1] }} from unknown locations before this receipt.{% endif %}
+        Earlier balances are unknown. The filings cannot identify which money funded this transfer.</p>
+    {% elif entry.kind == 'pattern' %}
+      <p class="om-possible"><strong>Possible match</strong> Shared vendors and recurring services can explain similar payments. Compare the names, purposes and earlier filings.</p>
+    {% endif %}
+    {% if entry.facts or entry.notes %}
+      <details class="om-analysis">
+        <summary>Check the evidence and other explanations</summary>
+        {% if entry.facts %}
+          <dl class="om-facts">
+            {% for label, value in entry.facts %}<div><dt>{{ label }}</dt><dd><bdi>{{ value }}</bdi></dd></div>{% endfor %}
+          </dl>
+        {% endif %}
+        {% if entry.notes %}<ul>{% for note in entry.notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
+      </details>
+    {% endif %}
+    {% if entry.filings %}
+      {# Prioritize the reports behind this lead, then sort each displayed set by
+         transaction date. No relationship is inferred from the display order. #}
+      {% set focus = entry.filings|selectattr('focus')|list %}
+      {% set featured = focus[:8] if focus else entry.filings[:6] %}
+      {% set rest = focus[8:] + (entry.filings|rejectattr('focus')|list) if focus else entry.filings[6:] %}
+      {% if not opened %}
+        <h4>Reported transactions{% if entry.total %} <span class="om-id">· {{ entry.total }} filing{{ '' if entry.total == 1 else 's' }} for this item</span>{% endif %}</h4>
+        {% if entry.offset %}<p>Continued from the previous page. These filings concern the same item.</p>{% endif %}
+      {% endif %}
+      {{ timeline(featured, opened, entry.filings[0].id if entry.kind == 'transfer' and not entry.offset else none) }}
+      {% if rest %}
+        <details class="om-more">
+          <summary>{{ rest|length }} more filing{{ '' if rest|length == 1 else 's' }} on this page</summary>
+          {{ timeline(rest) }}
+        </details>
+      {% endif %}
+    {% endif %}
+  </article>
+{%- endmacro %}
+
+{% macro trail(o) -%}
+  {% set t = o.trail %}
+  <section class="mh-om om-trail rc-section" aria-labelledby="om-trail">
+    {% if not o.filing %}
+      <div class="rc-line">
+        {{ act(o, 'pac_back', 'Back to ranking') }}
+        {% if t.entries %}{{ act(o, 'pac_csv', 'Download trail (CSV)') }}{% endif %}
+      </div>
+    {% endif %}
+    <header class="mh-panel rc-section">
+      <h2 id="om-trail" tabindex="-1" autofocus>{{ 'Filing' if o.filing else 'Follow the money' }} · <bdi>{{ t.name }}</bdi> #{{ t.id }}</h2>
+      <p class="mh-tag">Snapshot · {{ o.release }}</p>
+      {% if o.error %}<p class="mh-warning" role="alert">{{ o.error }}</p>{% endif %}
+      {% if not o.filing %}
+        {{ scope(o) }}
+        <p>Each arrow shows one filing. Both sides may report the same transfer. The dotted line marks dates only.</p>
+        <p class="rc-quiet">Expand a transaction, then open the filing for report shortcuts.
+          {% if t.entries|selectattr('trail_review')|list %}Review a trail to choose several filings or a lead for its main citation.{% endif %}
+          A case review opens in a new tab. Nothing is saved until you confirm.</p>
+      {% else %}
+        <details class="om-rules"><summary>Original search and limits</summary>{{ scope(o) }}</details>
+      {% endif %}
+    </header>
+    {% if not o.filing and t.sender %}
+      <div class="om-actions">
+        <strong>Transfers from #{{ t.sender }} only</strong>
+        {{ act(o, 'pac_sender', 'Show all senders', '') }}
+      </div>
+    {% endif %}
+    {% if not o.filing and t.senders %}
+      <details class="mh-panel om-senders">
+        <summary>Compare senders</summary>
+        <p>Gross totals count receipts. Earlier outside funding is measured once per sender, before the latest receipt shown. It is never added across transfers.</p>
+        <ul class="om-rows">
+          {% for row in t.senders %}
+            <li>
+              <div>
+                <strong><bdi>{{ row.name }}</bdi> <span class="om-id">#{{ row.id }}</span></strong>
+                <small>Outside funding before {{ row.latest }} · {{ row.prior }} ({{ row.share }})</small>
+              </div>
+              <div class="om-metric"><strong>{{ row.gross }}</strong>
+                <small>{{ row.count }} transfer{{ '' if row.count == 1 else 's' }} · Gross</small>
+              </div>
+              {{ act(o, 'pac_sender', 'Follow this sender', row.id, false, row.name ~ ' #' ~ row.id) }}
+            </li>
+          {% endfor %}
+        </ul>
+      </details>
+    {% endif %}
+    {% for entry in t.entries %}
+      {% if entry.offset and not loop.first %}
+        <details class="mh-panel om-more">
+          <summary>{{ entry.title }} · Supporting filings {{ entry.offset + 1 }}–{{ entry.offset + entry.filings|length }} of {{ entry.total }}</summary>
+          {{ prepare_group(entry) }}
+          {{ timeline(entry.filings) }}
+        </details>
+      {% else %}
+        {{ connection(entry, o.filing) }}
+      {% endif %}
+    {% else %}<p role="status">No trail records are available for this selection.</p>{% endfor %}
+    {% if not o.filing %}{{ pager(o, t, true) }}{% endif %}
+  </section>
+{%- endmacro %}

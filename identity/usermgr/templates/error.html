@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Request stopped{% endblock %}
+{% block body %}
+<div class="stack narrow"><span class="appmark">{{ icon('lock') }}</span>
+<h1>{{ {401:'Verification failed',403:'Access denied',404:'Page not found',429:'Try again later',503:'Service unavailable'}.get(code,'Request stopped') }}</h1>
+<p>{{ message }}</p>
+<div class="actions">
+{% if request.endpoint == 'auth.two_step' %}
+<a class="button" href="{{ url_for('auth.two_step') if code == 401 else url_for('auth.account') }}">{{ 'Try again' if code == 401 else 'My account' }}</a>
+{% elif request.endpoint == 'auth.setup' and request.args.get('two_step') == '1' %}
+<a class="button" href="{{ url_for('auth.setup', two_step=1) }}">Try again</a>
+{% elif request.endpoint in ['auth.login','auth.activate','auth.setup','auth.account','manage.edit','apps.registry'] %}
+<a class="button" href="{{ request.path }}">Try again</a>
+{% endif %}
+<a class="button secondary" href="{{ url_for('apps.connections' if g.user else 'apps.home') }}">{{ 'My modules and connections' if g.user else 'Continue' }}</a>
+</div></div>
+{% endblock %}

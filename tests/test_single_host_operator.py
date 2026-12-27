@@ -103,6 +103,46 @@ class SingleHost(unittest.TestCase):
         self.assertIn("/module/irs990/ngo_contractors_out", routes)
         self.assertFalse(any("/module/" in p for p in profile.routes(dict(self.cfg, sources={}))))
 
+    def test_shared_site_pins_the_internal_registration_and_checks_browser_origin_first(self):
+        cfg = dict(self.cfg, origin=self.cfg["manager"])
+        self.assertNotIn("RC_SITE_443", profile.environment(self.cfg))
+        env = profile.environment(cfg)
+        self.assertEqual(env["RC_SITE_443"], "1")
+        self.assertEqual(env["RC_ORIGIN"], self.cfg["origin"])
+        self.assertEqual(env["RC_MANAGER_ORIGIN"], cfg["origin"])
+        for changed in (dict(origin=cfg["manager"] + ":443"), dict(origin="https://other.invalid"),
+                        dict(origin=cfg["manager"] + "/"), dict(port=8453)):
+            with self.assertRaises(ValueError):
+                profile.validate(dict(cfg, **changed))
+        edge = self.root / "site"
+        profile.render(cfg, edge)
+        block = (edge / "nginx.conf").read_text(encoding="ascii")
+        self.assertEqual(block.count("location / { return 404; }"), 1)
+        self.assertEqual(block.count("proxy_pass_request_headers off;"), 4)
+        self.assertEqual(block.count("proxy_set_header Authorization"), 1)
+        self.assertIn("location ^~ /usermgr/api/ {", block)
+        self.assertIn("if ($server_port != 443)", block)
+        self.assertIn("location = /_rc_single_check {\n    internal;", block)
+        self.assertNotRegex(block, r"return \d+ [^;]*:8453")
+        reports = block.split("location ^~ /research-console/ {\n")[1]
+        self.assertIn('if ($http_authorization != "") { return 403; }', reports)
+        self.assertIn('if ($http_x_rc_directory_nonce != "") { return 403; }', reports)
+        self.assertIn("proxy_hide_header Set-Cookie;", reports)
+        self.assertIn("auth_request /_rc_single_check;", reports)
+        self.assertIn("proxy_set_header Host console.invalid:8453;", reports)
+        self.assertIn("proxy_set_header Origin $rc_report_origin;", reports)
+        condition = re.search(r'if \(\$rc_single_post !~ "([^"]+)"\)', reports)
+        self.assertLess(condition.start(), reports.index('set $rc_report_origin "https://console.invalid:8453"'))
+        form = "POST|{}|application/x-www-form-urlencoded|90"
+        self.assertRegex(form.format(cfg["origin"]), condition[1])
+        for other in ("", "null", self.cfg["origin"], cfg["origin"] + ":8444", "https://other.invalid"):
+            self.assertNotRegex(form.format(other), condition[1])
+        action = re.search(r'if \(\$rc_single_action !~ "([^"]+)"\)', reports)[1]
+        for path, post in profile.routes(cfg).items():
+            self.assertEqual(bool(re.match(action, "POST|" + profile.MOUNT + path)), post)
+        for source in ("/usermgr/login", "/research-console/cases?x=1", "/research-console/%63ases"):
+            self.assertNotRegex("POST|" + source, action)
+
     def test_exact_registry_only_and_no_published_alias(self):
         reg = self.kit / "registry" / "rc-module-irs990.json"
         record = json.loads(reg.read_bytes())

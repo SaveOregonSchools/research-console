@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Sign out{% endblock %}
+{% block body %}
+<h1>Sign out of Research Console?</h1>
+<p class="lede">This ends your session as <strong>{{ g.user.username }}</strong> across all modules in this browser.</p>
+<form class="card stack" method="post" action="{{ url_for('auth.logout') }}">
+  {{ csrf() }}
+  <button>Sign out</button>
+  <a href="{{ url_for('apps.home') }}">Cancel and return to {{ 'the dashboard' if config.RC_SITE_443 and rc_assigned() else 'My modules' }}</a>
+</form>
+{% endblock %}

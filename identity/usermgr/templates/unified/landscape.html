@@ -1,0 +1,71 @@
+{# Original Cascade landscape. Two crops of the same local artwork, no remote media. #}
+{% macro landscape(id='summit') -%}
+<svg class="rc-art" aria-hidden="true" viewBox="0 0 1000 600" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
+<defs>
+  <linearGradient id="{{ id }}sky" x2="0" y2="1">
+    <stop stop-color="#102637"/><stop offset=".3" stop-color="#195064"/><stop offset=".53" stop-color="#4a999a"/><stop offset=".70" stop-color="#afd7bd"/><stop offset="1" stop-color="#468991"/>
+  </linearGradient>
+  <linearGradient id="{{ id }}rock" x2=".1" y2=".9">
+    <stop stop-color="#8dcbc8"/><stop offset=".55" stop-color="#3b8390"/><stop offset="1" stop-color="#1a5464"/>
+  </linearGradient>
+  <linearGradient id="{{ id }}water" x2="0" y2="1">
+    <stop stop-color="#84bbad"/><stop offset=".47" stop-color="#438f8e"/><stop offset="1" stop-color="#184555"/>
+  </linearGradient>
+  <radialGradient id="{{ id }}halo"><stop stop-color="#b7f0df" stop-opacity=".28"/><stop offset="1" stop-color="#a1dbce" stop-opacity="0"/></radialGradient>
+  <path id="{{ id }}fir" d="M0 0 -2 11 -1 10 -5 17 -2 16 -7 24 -4 22 -9 30 -5 29 -11 38 -7 36 -13 45 -2 42 -2 49 2 49 2 42 12 45 7 36 11 38 5 29 9 31 4 22 7 24 3 16 5 17 1 10 2 11Z"/>
+  <g id="{{ id }}grove">
+    {% for j in range(14) %}<use href="#{{ id }}fir" transform="translate({{ j*10 }},{{ [23,17,9,15,6,21,1,18,4,11,21,14,7,20][j] }}) scale({{ 0.5 + (j*7%10)*0.07 }})"/>{% endfor %}
+  </g>
+  <g id="{{ id }}pin" stroke="#c1f4d6"><circle r="16" stroke-opacity=".5"/><circle r="9" stroke-width="1.4"/><circle r="4" fill="#dcf9d7"/></g>
+</defs>
+<rect width="1000" height="600" fill="url(#{{ id }}sky)"/>
+<circle cx="727" cy="216" r="185" fill="url(#{{ id }}halo)"/>
+<circle cx="727" cy="216" r="51" fill="#d4ecce"/>
+{% for j in range(64) %}<circle cx="{{ (j*j*29+70*j+95)%1000 }}" cy="{{ (j*117+j*j*31)%249 }}" r="{{ [0.8,1,1.5,0.8][j%4] }}" fill="#ceedde" opacity="{{ [0.3,0.4,0.5,0.7][j%4] }}"/>{% endfor %}
+<g stroke="#d5f8df" opacity=".13">
+  {% for j in range(7) %}<path transform="translate({{ j*12 }},{{ j*8 }})" d="M503 -40C523 53 602 41 691 62S766 129 830 147 904 139 1018 190"/>{% endfor %}
+</g>
+<path fill="#b6e2d3" opacity=".33" d="m480 250 58-8 29 1 45-6 25 1 51-1-45 5-48 1-16 3zm214 0 106-4 27-4 56-3 45 3-73 3-31 6zm-618 60 36-6 124-3 22-7h55l19-4h53l-87 9-46 8zm687-42 32-5h60l74-8 53 5z"/>
+<path fill="#699f9c" d="M0 329 65 307 88 311 113 298 160 333 202 328 244 345 302 330 329 311 342 312 387 278 408 291 446 290 518 331 703 313 761 292 781 296 808 279 844 284 862 270 883 274 941 230 1000 245V443H0Z"/>
+<path fill="#49848a" d="M0 303 96 352 199 321 238 295 271 305 299 314 331 327 384 311 476 361 698 343 761 328 792 342 823 309 844 310 870 292 897 305 943 274 956 278 1000 254V458H0Z"/>
+<!-- Summit, snowfields and rock faces -->
+<path fill="url(#{{ id }}rock)" d="M134 406 267 355 294 346 319 348 343 326 392 314 455 270 478 268 503 240 534 227 555 203 580 189 598 169 611 174 629 204 650 212 666 237 701 260 719 284 745 294 779 326 800 328 868 365 935 390 1000 412V470H130Z"/>
+<path fill="#215468" d="M598 169 611 174 629 204 650 212 666 237 701 260 719 284 745 294 779 326 800 328 868 365 935 390 835 392 723 354 678 319 644 320 570 376 548 348 520 353 556 298 547 296 591 215Z"/>
+<path fill="#d6f0e4" d="M335 333 392 314 455 270 478 268 503 240 534 227 555 203 580 189 598 169 611 174 629 204 650 212 666 237 682 248 665 247 647 227 634 219 653 254 635 247 621 220 609 218 601 198 592 212 583 237 564 259 577 231 557 249 555 241 540 256 529 260 512 287 533 251 509 259 480 292 476 287 438 313 467 279 442 289 411 312 395 317 371 328 376 322Z"/>
+<path fill="#88bdc0" d="M598 169 611 174 629 204 650 212 666 237 641 216 625 213 612 196 615 208 601 198 605 186 597 184 574 213 580 199 559 215 581 191ZM526 232 569 212 541 232 521 253 529 237 507 249ZM580 255 603 218 598 240 607 250 591 246 578 271 582 251ZM393 335 424 322 458 296 449 313 419 331ZM543 281 516 322 506 319 486 337 512 301 512 311Z"/>
+<path fill="#4e8e9b" d="M619 255 637 268 663 261 680 285 668 278 671 293 710 311 711 324 653 293 644 279 639 284ZM669 244 693 260 702 279 726 295 735 296 758 318 701 287 687 265ZM571 313 591 275 585 303 602 283 589 315 559 344ZM624 323 639 301 635 315 649 311 658 327 640 323 608 348Z"/>
+<g stroke-linecap="round" stroke="#c9ece0" opacity=".5"><path d="M573 221 543 256 513 295M531 245 508 252 488 279M558 281 541 302M591 249 582 263M460 284 443 299M630 228 645 257 670 270M345 347l51-21"/></g>
+<path fill="#286e76" d="M0 298 30 296 73 325 97 327 164 341 204 355 242 360 290 358 356 369 420 347 495 337 569 352 613 362 677 346 728 348 773 352 793 349 821 358 860 337 879 336 925 307 981 302 1000 296V454H0Z"/>
+<path fill="#558e88" opacity=".6" d="M127 382 364 378 468 359 544 366 582 379 690 372 718 375 800 358 923 370 957 412 710 421 395 412Z"/>
+<path fill="#1b555f" d="M0 318 110 339 147 363 211 361 245 383 264 375 337 383 376 396 446 406 458 416 583 421 642 399 718 397 767 382 819 365 873 365 909 350 1000 314V446H0Z"/>
+<path fill="#113f50" d="M0 339 165 389 256 400 307 416 447 435 667 432 793 419 887 378 1000 358V460H0Z"/>
+<rect y="441" width="1000" height="159" fill="url(#{{ id }}water)"/>
+<path fill="#c7dfc4" opacity=".35" d="M702 444h55l-15 4 44 2-65 6 91 2-64 7 29 2-128 4 72-8-54-2 51-7-58-2 63-4Z"/>
+{% for j in range(47) %}<path d="M{{ 100+(j*j*13+j*29)%680 }} {{ 443+(j*27+j*j*13)%143 }}h{{ 9+(j*j)%133 }}" stroke="#abcfc0" opacity="{{ [0.28,0.16,0.4][j%3] }}"/>{% endfor %}
+<g fill="#103945">
+  {% for j in range(5) %}<use href="#{{ id }}grove" transform="translate({{ 638+j*86 }},{{ 408-j*j*6 }}) scale(.8)"/>{% endfor %}
+  <path d="M1000 329 875 392 820 407 723 432 628 443 571 451 688 459 762 471 846 473H1000Z"/>
+</g>
+<g fill="#113d4c">
+  {% for j in range(5) %}<use href="#{{ id }}grove" transform="translate({{ j*99 }},{{ 336+j*24 }}) scale({{ 1.35-j*0.15 }})"/>{% endfor %}
+  <path d="M0 344 77 397 132 403 248 422 332 432 393 458 470 466 545 482 408 492 209 485 0 501Z"/>
+  <path d="M0 373 187 396 220 418 316 436 346 461 355 485 288 510 229 524H0Z" fill="#0c2a38"/>
+</g>
+<path d="M0 459 151 480 262 513 424 513 448 525 503 527 406 536 314 536 223 547 290 556 353 567 316 585 354 600H0Z" fill="#0d303e"/>
+<g fill="#0c2a38">
+  {% for j in range(5) %}<use href="#{{ id }}grove" transform="translate({{ 568+104*j }},{{ 517-8*j*j }}) scale({{ 1+j*0.16 }})"/>{% endfor %}
+  <path d="M1000 440 921 461 862 510 796 517 727 549 628 559 540 581 479 586 400 600H1000Z"/>
+  <use href="#{{ id }}grove" transform="translate(-20,324) scale(3)"/>
+  <use href="#{{ id }}grove" transform="translate(210,430) scale(1.6)"/>
+  <use href="#{{ id }}fir" transform="translate(94,195) scale(7)"/>
+  <use href="#{{ id }}fir" transform="translate(952,225) scale(6.9)"/>
+  <use href="#{{ id }}fir" transform="translate(892,351) scale(4.1)"/>
+  <use href="#{{ id }}fir" transform="translate(819,385) scale(3.7)"/>
+</g>
+<g class="rc-survey" opacity=".9">
+  <path stroke="#abe8d1" stroke-dasharray="4 5" d="M-10 230 292 184 472 299 723 108 874 300 1010 196"/>
+  <path stroke="#caf5de" opacity=".36" d="M292 184 723 108M472 299 874 300"/>
+  {% for x,y in [(292,184),(472,299),(723,108),(874,300)] %}<use href="#{{ id }}pin" x="{{ x }}" y="{{ y }}"/>{% endfor %}
+</g>
+</svg>
+{%- endmacro %}

@@ -1131,6 +1131,13 @@
   function caseReviews() {
     const base = "/research-console/pilot/";
     const candidates = [], campaign = [], legislature = [], education = [], captures = [];
+    // A case and its review script may be served by different releases.
+    // Match only the exact approved path on this host or its former port.
+    function sourceLink(anchor, port, path) {
+      const host = "https://" + location.hostname;
+      const href = anchor.getAttribute("href");
+      return href === host + path || href === host + ":" + port + path;
+    }
     function periodYear(day) {
       if (!/^(19|20)\d\d-\d\d-\d\d$/.test(day)) return;
       const d = new Date(day);
@@ -1144,18 +1151,16 @@
         if (tool === "olms_vendors_paid" && !/^50[12456]$/.test(category)) return;
       } else if (!/^\d{9}$/.test(identifier) || record === "Unreported" ||
                  !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(record || "")) return;
-      const url = "https://" + location.hostname + ":8446/irs990/query/" + tool;
       const link = all(".rc-reports a, .ref-source a, .rx-tools > a", article)
-        .find(a => a.getAttribute("href") === url);
+        .find(a => sourceLink(a, 8446, "/irs990/query/" + tool));
       if (!link) return;
       candidates.push({article, tool, external: link.target === "_blank", fields: {identifier, year, record, category}});
       return true;
     }
     const history = "amended_transaction_chains", roles = "committee_statement_history";
     function campaignOffer(article, source, tool, fields) {
-      const url = "https://" + location.hostname + ":8447/cfor/query/" + source;
       const link = all(".rc-reports a, .ref-source a, .rx-tools > a", article)
-        .find(a => a.getAttribute("href") === url);
+        .find(a => sourceLink(a, 8447, "/cfor/query/" + source));
       if (!link) return;
       for (const [name, value] of Object.entries(fields)) {
         if (["effective", "start_date", "end_date"].includes(name)) {
@@ -1214,7 +1219,7 @@
     }
     function legislativeObservation(article, locator, version) {
       const link = all(":scope > .ref-source > a, :scope > .rx-tools > a", article)
-        .find(a => a.getAttribute("href") === "https://" + location.hostname + ":8451/legiview/documents");
+        .find(a => sourceLink(a, 8451, "/legiview/documents"));
       if (!link) return;
       const item = /^(?:(documents|document_versions) · )?OLIS · (20\d\d[A-Z][A-Z0-9]{0,4}) ([HS](?:B|JR|CR|R|JM|M)[1-9]\d{0,5}) · ([A-Za-z][A-Za-z0-9]{0,64}) ([A-Za-z0-9_.-]{1,80}) · LegiView document ([1-9]\d{0,18})$/.exec(locator);
       if (!item) return;
@@ -1235,7 +1240,7 @@
     }
     function educationObservation(article, locator, version, detail) {
       const link = all(":scope > .ref-source > a, :scope > .rx-tools > a", article)
-        .find(a => a.getAttribute("href") === "https://" + location.hostname + ":8450/edscanner/school-boards/meetings");
+        .find(a => sourceLink(a, 8450, "/edscanner/school-boards/meetings"));
       if (!link) return;
       const title = $(":scope > h4, :scope > h3", article)?.textContent;
       const hashes = all(":scope > details > summary + code", article);
@@ -1296,7 +1301,7 @@
       // A platform ID is not the local row number. Only a complete, saved
       // reference can supply the capture time and record checksum.
       const link = all(":scope > .ref-source > a", article)
-        .find(a => a.getAttribute("href") === "https://" + location.hostname + ":8452/osint/resources");
+        .find(a => sourceLink(a, 8452, "/osint/resources"));
       const found = /^(X API|YouTube Data API) · ([A-Za-z0-9./: ]{1,60}) · (Post|Comment|Video) ([A-Za-z0-9_-]{1,63})$/.exec(locator);
       const time = /^Captured UTC (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|\+00:00))$/.exec(version);
       const hashes = all(":scope > details > summary + code", article);
@@ -1315,7 +1320,7 @@
       if (/^(X API|YouTube Data API) · /.test(locator)) return captureObservation(article, locator, version);
       if (/^(?:[a-z_]+ · )?District /.test(locator)) return educationObservation(article, locator, version, detail);
       if (locator.includes("OLIS · ")) return legislativeObservation(article, locator, version);
-      if ($('a[href*=":8447/cfor/query/"]', article)) return campaignObservation(article, locator, version);
+      if ($('a[href*="/cfor/query/"]', article)) return campaignObservation(article, locator, version);
       const tax = /^(filings_by_eins|ngo_contractors_out|ngo_related_orgs_sched_r) · Filer EIN (\d{9}) · Filing ID ([a-zA-Z0-9_.-]+)(?: · Listed EIN (?:\d{9}|Unreported))?$/.exec(locator);
       if (tax) {
         const year = /^Report observation · Tax year (\d{4})(?: · Period end \S+)? · Release /.exec(version)?.[1];

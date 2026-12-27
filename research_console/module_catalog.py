@@ -6,6 +6,7 @@ initialize a personal workspace when the user first opens a page.
 """
 
 from dataclasses import dataclass
+import os
 import re
 from types import MappingProxyType
 
@@ -173,6 +174,11 @@ MODULES = (
 BY_ID = MappingProxyType({module.app_id: module for module in MODULES})
 
 
+def site_443():
+    """Browser navigation only. Registration and internal authorities stay scoped."""
+    return os.environ.get("RC_SITE_443") == "1"
+
+
 def tool_url(app_id: str, key: str, origin: str) -> str:
     """Resolve a catalog key on a trusted, bare HTTPS manager origin.
 
@@ -191,6 +197,8 @@ def tool_url(app_id: str, key: str, origin: str) -> str:
         if tool.key == key:
             if tool.path == entry.mount:
                 return f"{origin}/usermgr/launch/{app_id}"
+            if site_443() and app_id in {"irs990", "cfor", "legiview", "edscanner", "osint"}:
+                return origin + tool.path
             return f"{origin}:{entry.https_port}{tool.path}"
     raise ValueError("Unknown module or tool")
 

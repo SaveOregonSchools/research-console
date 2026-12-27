@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from .access import valid_origin
 from .module_access import ModuleAccess
-from .module_catalog import BY_ID, MODULES, tool_url
+from .module_catalog import BY_ID, MODULES, site_443, tool_url
 
 
 MOUNT = "/research-console"
@@ -13,7 +13,8 @@ PAGES = {"dashboard": "", "finance": "finance", "cases": "finance/cases",
          "saved": "finance/saved", "tools": "tools", "guide": "guide",
          "admin": "administration"}
 ACCOUNT = {"account": "account", "signout": "signout", "users": "users",
-           "registry": "apps", "audit": "audit", "security": "account"}
+           "registry": "apps", "audit": "audit", "security": "account",
+           "assigned": "", "admin_center": "administration"}
 LABELS = {"cfor": "Campaign finance", "osint": "Open source intelligence",
           "legiview-search": "Legislative documents"}
 
@@ -57,6 +58,10 @@ class WorkspaceUI:
             raise ValueError("Invalid username")
         if self.base != MOUNT and self.base != self.manager + ":8453" + MOUNT:
             raise ValueError("Unexpected workspace")
+        if self.base != MOUNT and site_443():
+            # Internal selection still has to match the registered authority.
+            # All five native pages and the Console now share a browser mount.
+            object.__setattr__(self, "base", MOUNT)
 
     @property
     def can_search(self):
@@ -84,7 +89,7 @@ class WorkspaceUI:
         return LABELS.get(module.app_id, module.title)
 
     def link(self, key):
-        if key in {"admin", "users", "registry", "audit"} and not self.access.manager:
+        if key in {"admin", "admin_center", "users", "registry", "audit"} and not self.access.manager:
             raise ValueError("Unassigned administration")
         if key in {"finance", "cases", "saved"} and not self.can_search:
             raise ValueError("Unassigned finance")
@@ -93,7 +98,8 @@ class WorkspaceUI:
         elif key in PAGES:
             path = PAGES[key]
         elif key in ACCOUNT:
-            return "#" + key if self.preview else self.manager + "/usermgr/" + ACCOUNT[key]
+            path = "connections" if key == "assigned" and site_443() else ACCOUNT[key]
+            return "#" + key if self.preview else self.manager + "/usermgr/" + path
         else:
             raise ValueError("Unassigned module")
         return "#" + key if self.preview else self.base + "/" + path

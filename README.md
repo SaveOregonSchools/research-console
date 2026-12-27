@@ -1,10 +1,12 @@
 # Research Console
 
-**Under active development** · [GNU AGPL v3.0](LICENSE) · [Installation](docs/Console-installation.md) · [Contributing](CONTRIBUTING.md)
+**Under active development** · [GNU AGPL v3.0](LICENSE) · [Installation](docs/Console-installation.md) · [Upgrade and recovery](docs/Upgrade-and-recovery.md) · [Contributing](CONTRIBUTING.md)
+
+[Read the v1.0-rc.1 release notes](docs/Release-candidate.md) for testing instructions, distribution checks and outstanding limitations.
 
 Research Console brings public records into one investigative workspace. Start with a contractor on a nonprofit’s Form 990, check Oregon campaign contributions and payments, and save the records that support a lead. You can also start with a campaign transaction and work back to a nonprofit filing.
 
-The goal is a consolidated interface for financial, legislative, education and open-source research. Each module keeps its own source permissions. Additional datasets and research tools can join the same workflow as the project grows.
+A single HTTPS website on port 443 brings together research modules, private cases and independently protected document searches. Document viewers can run on separate protected origins. Each module keeps its own permissions. More datasets and research tools can join the same workflow as the project grows.
 
 ![Research Console dashboard with research modules and starting points](docs/screenshots/dashboard.png)
 
@@ -18,6 +20,8 @@ The examples below use fictional records. Click a screenshot for the full view.
 | Check the filing, period, amount and service. | Distinguish a contributor, payee and committee officer. | Keep the citations and record why you accepted, rejected or deferred a match. |
 
 A shared name is a lead. Check addresses, dates, roles and original records before drawing conclusions. A filing total can cover several payments, and an amended transaction can replace an earlier version.
+
+Try the [fictional contractor investigation](docs/Sample-investigation.md) on an isolated training site. Follow a name from a 990 filing to a campaign receipt, check its amendment history, then work back from campaign records to a nonprofit filing. Explore **Outside money** for a statewide starting point when you have no committee in mind.
 
 ## Modules and data
 
@@ -57,7 +61,15 @@ Omit `--walkthrough` to run the included offline tests. The initial dependency i
 
 ## Build or install
 
-The [installation guide](docs/Console-installation.md) covers building the offline installer from source, preparing an authenticated host and checking an upgrade. A working installation requires a compatible User Manager service with its Console directory extension, an HTTPS reverse proxy, per-source registrations, separate credentials and prepared data. This repository does not provision those services or include a default login.
+The [combined offline installer](docs/Console-installation.md) packages the report host and built-in account service together. Obtain a verified installer or [build one](docs/Console-installation.md#rebuild-and-verify-the-installer) from the two sets of pinned wheels. Follow the [first installation wizard](docs/First-install.md) with `--setup` in a private terminal. Choose fictional training records or select modules and enter your own publication paths. The [first account manager](docs/Console-accounts.md) activates with a one-time code and chooses a personal passphrase.
+
+[Check your data](docs/Data-onboarding.md) · [Configure HTTPS and services](docs/Service-setup.md) · [Rehearse a clean installation](docs/Clean-install-lab.md)
+
+Use the [administration center](docs/Admin-center.md) to create users, grant module access and review sign-ins. Account managers can register separately protected services. Users open assigned connections from **My modules and connections**. Two-factor authentication is optional and recommended, especially for administrators.
+
+You supply the certificate, [HTTPS proxy](docs/Accounts-proxy.md), service configuration, protected storage and published data. Run the [isolated sign-in rehearsal](docs/Identity-signin-lab.md) to check a fresh install with fictional records. A [report-only build](docs/Report-only.md) remains available for sites with a separate report origin and compatible authentication.
+
+**Updating an existing site?** The installer stages compatible report releases side by side. Follow the [upgrade and recovery guide](docs/Upgrade-and-recovery.md) to protect recent case changes, disabled modules and account permissions. Practice [upgrading, rolling back and restoring a closed copy](docs/Upgrade-and-recovery.md#run-the-disposable-rehearsal) offline using only disposable data.
 
 Keep private cases, credentials, captured material and licensed data outside the checkout. Use fictional examples when reporting a problem.
 

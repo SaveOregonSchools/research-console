@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}My modules{% endblock %}
+{% block body %}
+<h1>My modules</h1>
+{% if rc_assigned() %}
+<div class="rc-open">
+  <div><h2>Research dashboard</h2>
+    <p>Browse your modules and return to your work.</p>
+  </div>
+  <a class="button" href="{{ url_for('apps.launch',app_id='research-console') }}">Open dashboard {{ icon('arrow',18) }}</a>
+</div>
+{% endif %}
+{% if apps %}
+  {% set assigned = apps|rejectattr('id','equalto','research-console')|list if rc_assigned() else apps %}
+  {% call(app) groups(assigned, 'tiles') %}
+    <a class="card tile" href="{{ url_for('apps.launch', app_id=app.id) }}"{% if new_tabs %} target="_blank" rel="noopener" title="Opens in a new tab"{% endif %}>
+      <span class="row"><span class="appmark">{{ module_icon(rc_icon(app.id),24) }}</span>{{ icon('open' if new_tabs else 'arrow') }}</span>
+      <strong><bdi>{{ labels.get(app.id, app.name) }}</bdi></strong>
+      <small>{{ app.role }} access{% if rc_kind(app.id) == 'Connected app' %} · {{ app.id }}{% endif %}</small>
+    </a>
+  {% endcall %}
+{% else %}
+<div class="card empty">
+  <h2>No assigned modules yet</h2>
+  {% if g.user.manager %}
+    <p>Account management is separate from research access. Grant access to your own account in Users and access.</p>
+    <a class="button" href="{{ url_for('manage.edit',uid=g.user.id) }}">Review my access</a>
+  {% else %}<p>Ask an administrator to assign access.</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

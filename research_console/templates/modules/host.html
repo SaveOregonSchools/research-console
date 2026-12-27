@@ -16,7 +16,10 @@
     'cfor': [
       ('contributor_payee_search', 'Who gave or received campaign money?',
        'Enter the start of a name. Choose Contributor for donations to a campaign or Payee for campaign spending.',
-       'Check the committee and transaction date. Matching can omit middle initials and suffixes.')
+       'Check the committee and transaction date. Matching can omit middle initials and suffixes.'),
+      ('outside_money', 'Where is outside money going?',
+       'Find transfer leads statewide without a committee ID.',
+       'Check dates and amounts on each transaction. Timing alone cannot trace the same dollars.')
     ],
     'legiview': [
       ('bills', 'What happened to a bill?',
@@ -362,16 +365,54 @@
 </head>
 <body class="rc-body">
 {% call frame(ui, section, title) %}
-{% if not ui.module_cases %}
-  <div class="rc-line mh-panel rc-section">
-    <p class="rc-quiet">Integrated reports · Open a related report to check the suggested fields before searching.</p>
-    <a class="rc-inline" href="{{ ui.base }}/module/{{ section }}">All module tools {{ icon('right',16) }}</a>
-  </div>
+{% if section in ui.access.modules and (spec is defined or module is defined) %}
+  {# This request's installed, authorized reports only. Never reuse a result,
+     selection, ticket or entered field as a navigation destination. #}
+  {% set current = ui.modules|selectattr('app_id','equalto',section)|first %}
+  {% if current and (spec is defined or not ui.module_cases) %}
+  <nav class="mh-report-nav" aria-label="{{ current.title }} reports">
+    {% if spec is defined %}
+      <a class="rc-inline" href="{{ ui.link(section) }}" aria-label="Browse reports in {{ current.title }}">{{ icon('back',16) }}Browse reports</a>
+    {% else %}
+      <strong>Integrated reports</strong>
+    {% endif %}
+    {% if not ui.module_cases %}
+      <a class="rc-inline" href="{{ ui.base }}/module/{{ section }}">All module tools {{ icon('right',16) }}</a>
+    {% endif %}
+    {# A filing detail offers only its own reviewed, signed follow-up choices. #}
+    {% if spec is defined and current.tools|length > 1 and not (outside and outside.filing) %}
+      <details class="mh-switch">
+        <summary>{{ icon('list',16) }}Switch report {{ icon('down',16) }}</summary>
+        <div class="mh-switch-body">
+          <p>{{ current.title }} · Each link opens a fresh form in {{ 'a new' if ui.access.new_tabs else 'this' }} tab. Filters and selections do not carry over.</p>
+          <div class="mh-switch-groups">
+          {% for group in current.groups %}
+            {% set alternatives = group.tools|rejectattr('key','equalto',spec.key)|list %}
+            {% if alternatives %}
+              <div>
+                {% if current.groups|length > 1 %}<strong>{{ group.title }}</strong>{% endif %}
+                <ul>
+                {% for report in alternatives %}
+                  <li><a href="{{ ui.tool(current, report) }}" {{ new_tab(ui) }}>{{ report.title }}
+                    {{ icon('arrow' if ui.access.new_tabs else 'right',15) }}</a></li>
+                {% endfor %}
+                </ul>
+              </div>
+            {% endif %}
+          {% endfor %}
+          </div>
+        </div>
+      </details>
+    {% endif %}
+  </nav>
+  {% endif %}
 {% endif %}
 {% if section == 'dashboard' %}
   {% if ui.module_cases %}
-  {% call dashboard(ui) %}
+  {% call dashboard(ui, starts=starts) %}
     {% set lead = starts.items|first if ui.combined or ui.modules|length == 1 else none %}
+    {% set training = request is defined and request and request.environ.get('research_console.fictional_training') is sameas true %}
+    {% if training %}<strong class="mh-training-tag">Fictional training data</strong>{% endif %}
     {% if lead %}
       <h2>{{ 'Follow a name across records' if ui.combined else lead.question }}</h2>
       <p class="mh-home-description">{{ lead.action }}</p>
@@ -393,6 +434,39 @@
       <a class="rc-btn{% if lead or not ui.modules %} mh-secondary{% endif %}" data-start-cases
          href="{{ ui.link('module_cases') }}">{{ icon('cases',17) }}My cases</a>
     </div>
+    {% if training %}
+      {# Only offer configured reports that survived the current grant and workspace checks. #}
+      {% set exercise = namespace(links=[]) %}
+      {% for source, key in [('irs990','people_lookup_v2'), ('cfor','contributor_payee_search')] %}
+        {% set m = ui.modules|selectattr('app_id','equalto',source)|first %}
+        {% set report = m.tools|selectattr('key','equalto',key)|first if m else none %}
+        {% if report %}
+          {% set exercise.links = exercise.links + [(source, report.title, ui.tool(m, report))] %}
+        {% endif %}
+      {% endfor %}
+      {% if exercise.links %}
+      <details class="mh-training">
+        <summary>{{ icon('help',18) }}Try a first investigation {{ icon('down',16) }}</summary>
+        <div>
+          <p>These forms use invented records. Only some reports have sample data.</p>
+          <ol>
+          {% for source, name, url in exercise.links %}
+            <li>
+              <a href="{{ url }}" {{ new_tab(ui) }}>{{ name }} {{ icon('arrow' if ui.access.new_tabs else 'right',15) }}</a>
+              {% if source == 'irs990' %}
+                Enter filer EIN <strong>000000001</strong>, tax year <strong>2024</strong> and role <strong>Contractors</strong>. Run the report. Look for Casey R Vale Jr on filing F1.
+              {% else %}
+                Search for <strong>Casey R Vale Jr</strong> in <strong>2024</strong> with <strong>Exact normalized name</strong>.
+                Compare contribution 102 and payment 103. Check the different initial and suffix on 104 before linking names.
+              {% endif %}
+            </li>
+          {% endfor %}
+          </ol>
+          <p>{% if ui.combined and exercise.links|length == 2 %}Use <strong>Follow name</strong> to check the other source. {% endif %}Choose <strong>Save to private case</strong> to review a citation. Use made-up case notes.</p>
+        </div>
+      </details>
+      {% endif %}
+    {% endif %}
   {% endcall %}
   {% else %}
     {{ dashboard(ui) }}
@@ -784,6 +858,8 @@ Transaction IDs · {{ lead.transactions|join(', ') or 'None' }}
       <a class="rc-inline" href="{{ review_links.investigations }}" target="_blank" rel="noopener noreferrer">Campaign investigations ↗</a>
     </div>
   </section>
+{% elif trail_review is defined %}
+  {% include "modules/trail_review.html" %}
 {% elif reference is defined %}
   <div class="rc-heading"><h1>Review evidence</h1></div>
   <div class="mh-review">
@@ -815,9 +891,16 @@ Transaction IDs · {{ lead.transactions|join(', ') or 'None' }}
     </section>
   </div>
 {% else %}
-  <a class="rc-inline" href="{{ ui.link(section) }}">Browse reports</a>
   <div class="rc-heading"><h1>{{ title }}</h1></div>
-  {% if release %}<p class="mh-tag">Source release · {{ release }}</p>{% endif %}
+  {% if outside %}{% from 'modules/outside.html' import discovery, trail, ranking with context %}{% endif %}
+  {% if outside and outside.trail %}
+    {{ trail(outside) }}
+  {% else %}
+  {% if outside %}
+    {{ discovery(outside) }}
+    <details class="mh-panel mh-om om-choice" data-om-manual name="om-task"{% if outside.manual %} open{% endif %}>
+      <summary>Review a committee</summary>
+  {% elif release %}<p class="mh-tag">Source release · {{ release }}</p>{% endif %}
   {% if personal %}
   <p class="mh-tag">Your private workspace</p>
   <p>Run this report to read retained metadata from your own OSINT workspace. No provider will be contacted. Download within 60 seconds. A changed capture requires a new search.</p>
@@ -1017,6 +1100,10 @@ Transaction IDs · {{ lead.transactions|join(', ') or 'None' }}
     <a class="rc-inline" href="{{ ui.link(section) }}/{{ spec.key }}">Start a separate search</a>
   </section>
   {% endif %}
+  {% if finder %}
+    {% from 'modules/outside.html' import lookup with context %}
+    {{ lookup(finder) }}
+  {% endif %}
   {% if prerequisites %}
   <nav class="mh-line" aria-label="Look up report identifiers">
     {% for href, label in prerequisites %}
@@ -1115,6 +1202,11 @@ Transaction IDs · {{ lead.transactions|join(', ') or 'None' }}
   {% endif %}
   {% if education_links %}{{ school_work() }}{% endif %}
   {{ specialist_work() }}
+  {% if outside %}
+    </details>
+    {% if outside.results %}{{ ranking(outside) }}{% endif %}
+  {% endif %}
+  {% endif %}
 {% endif %}
 {% endcall %}
 </body>

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Administration center{% endblock %}
+{% block body %}
+<h1>Administration center</h1>
+<p class="lede">Manage sign-in, protected services and who can use them across Research Console.</p>
+<dl class="admin-metrics">
+  {% for key, label in [('users','Accounts'), ('enabled','Enabled accounts'), ('managers','Account managers'), ('enrolled_2fa','Using 2FA')] %}
+    <div class="card"><dt>{{ label }}</dt><dd>{{ summary[key] }}</dd></div>
+  {% endfor %}
+</dl>
+<div class="admin-tasks">
+  <section class="card">
+    <span class="appmark">{{ icon('users',23) }}</span>
+    <h2>Users and access</h2>
+    <p>Create accounts, assign roles and manage sessions. An Admin role applies only to its own registration.</p>
+    <small>{{ summary.grants }} role assignment{{ '' if summary.grants == 1 else 's' }}</small>
+    <div class="actions">
+      <a class="button" href="{{ url_for('manage.users') }}">Manage users {{ icon('arrow',16) }}</a>
+      <a href="{{ url_for('manage.edit') }}">New user</a>
+    </div>
+  </section>
+  <section class="card">
+    <span class="appmark">{{ icon('apps',23) }}</span>
+    <h2>Module registry</h2>
+    <p>Approve modules and connect other services to sign-in. Keep each document search independently protected.</p>
+    <small>{{ summary.active }} active registration{{ '' if summary.active == 1 else 's' }} · {{ summary.connected }} external, including searches</small>
+    <div class="actions">
+      <a class="button" href="{{ url_for('apps.registry') }}">Open registry {{ icon('arrow',16) }}</a>
+      {% if summary.pending %}<span class="badge pending">{{ summary.pending }} pending approval</span>{% endif %}
+    </div>
+  </section>
+  <section class="card">
+    <span class="appmark">{{ icon('audit',23) }}</span>
+    <h2>Activity history</h2>
+    <p>Review recent sign-ins, account changes and role assignments. Check who made a change and when.</p>
+    <div class="actions">
+      <a class="button secondary" href="{{ url_for('manage.activity') }}">Review activity {{ icon('arrow',16) }}</a>
+    </div>
+  </section>
+  <section class="card">
+    <span class="appmark">{{ icon('lock',23) }}</span>
+    <h2>Account security</h2>
+    <p>Two-factor authentication (2FA) is optional for all users. We strongly recommend it for administrators. Each person manages it in My account.</p>
+    <div class="actions">
+      <a class="button secondary" href="{{ url_for('auth.account', _anchor='two-factor') }}">Manage my 2FA {{ icon('arrow',16) }}</a>
+      <span class="badge {{ 'active' if g.user.has_otp else 'pending' }}">Your 2FA is {{ 'on' if g.user.has_otp else 'off' }}</span>
+    </div>
+  </section>
+</div>
+<p class="note">Only the server operator can appoint or recover account managers. Account management alone grants no research access.</p>
+{% endblock %}
