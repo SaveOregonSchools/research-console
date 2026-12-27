@@ -1,13 +1,8 @@
-# Inactive review copy. Intended for the public source repository only.
-name: Public source checks
+# Public source repository only.
+name: RC2 installer verification
 
 "on":
   workflow_dispatch:
-  push:
-    tags:
-      - 'v[0-9]+.[0-9]+'
-      - 'v[0-9]+.[0-9]+-rc.[0-9]+'
-      - 'v[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
   contents: read
@@ -25,6 +20,7 @@ jobs:
       # https://github.com/actions/checkout/releases/tag/v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: caf21cd7b541cb97c02cf0b20118d497aad5cc05
           persist-credentials: false
       # https://github.com/actions/setup-python/releases/tag/v7.1.0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -58,8 +54,27 @@ jobs:
               locked.append(" ".join([line, *hashes[name.lower(), version]]))
 
           os.umask(0o077)
-          with tempfile.TemporaryDirectory(dir="/tmp" if os.name == "posix" else os.environ["RUNNER_TEMP"]) as temp:
+          with tempfile.TemporaryDirectory(dir="/tmp" if os.name == "posix" else os.environ["USERPROFILE"]) as temp:
               root = Path(temp).resolve()
+              # This is the runner's disposable directory only. Preserve the
+              # application's Windows access checks and their normal timeout.
+              if os.name == "nt":
+                  system = Path(os.environ["SYSTEMROOT"])
+                  shell = system / "System32/WindowsPowerShell/v1.0/powershell.exe"
+                  probe = ("$ErrorActionPreference='Stop'\n"
+                           "$null=ConvertFrom-Json -InputObject ([Console]::In.ReadToEnd())\n"
+                           "$null=[IO.Directory]::GetAccessControl([Environment]::CurrentDirectory)")
+                  os.environ.update(TMP=str(root), TEMP=str(root), TMPDIR=str(root))
+                  clean = {key: os.environ[key] for key in (
+                      "SYSTEMROOT", "WINDIR", "PROCESSOR_ARCHITECTURE", "TMP", "TEMP", "TMPDIR")}
+                  clean["PIP_CONFIG_FILE"] = os.devnull
+                  import time
+                  for context in (None, clean, clean):
+                      start = time.monotonic()
+                      subprocess.run([shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", probe],
+                                     input=b"[]", env=context, cwd=root, check=True, timeout=90)
+                      print("PowerShell directory probe", "restricted" if context else "initial", round(time.monotonic() - start, 2), "seconds", flush=True)
+                  print("Windows PowerShell and temporary directory ready", flush=True)
               lock, env, kit = root / "pins.txt", root / "env", root / "console.pyz"
               # Fixture paths require trusted ancestors. Keep runner checkout
               # modes intact and create a private copy without inherited modes.
