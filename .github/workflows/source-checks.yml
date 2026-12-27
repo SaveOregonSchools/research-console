@@ -3,13 +3,18 @@ name: RC2 installer verification
 
 "on":
   workflow_dispatch:
+    inputs:
+      full:
+        description: Also repeat the public RC2 install and source verification
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   source:
-    if: github.event.repository.private == false
+    if: github.event.repository.private == false && inputs.full
     strategy:
       fail-fast: false
       matrix:
@@ -156,12 +161,16 @@ jobs:
                   clean["PIP_CONFIG_FILE"] = os.devnull
                   import time
                   modules = str(shell.parent / "Modules")
-                  profile = {k: os.environ[k] for k in ("USERPROFILE","APPDATA","LOCALAPPDATA")}
-                  for label, extra in (("normal", None), ("clean", {}), ("machine modules", {"PSModulePath": modules}),
-                                       ("local profile", profile), ("profile and modules", {**profile, "PSModulePath": modules}),
-                                       ("clean again", {})):
+                  system_bins = str(system / "System32") + ";" + str(system) + ";" + str(shell.parent)
+                  system_path = {"PATH": system_bins}
+                  system_drive = {"SystemDrive": system.drive, "ComSpec": str(system / "System32/cmd.exe")}
+                  trusted = {**system_path, **system_drive, "PSModulePath": modules}
+                  machine = {key: os.environ[key] for key in ("PROGRAMDATA", "PROGRAMFILES", "COMMONPROGRAMFILES",
+                             "ALLUSERSPROFILE", "PUBLIC", "PROGRAMFILES(X86)", "PROGRAMW6432") if key in os.environ}
+                  for label, extra in (("system bins", system_path), ("original", {}), ("base system", trusted),
+                                       ("machine folders", machine), ("system and folders", {**trusted, **machine}),
+                                       ("bare system bins again", system_path)):
                       start = time.monotonic()
                       subprocess.run([shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", probe],
-                                     input=b"[]", env=None if extra is None else {**clean, **extra},
-                                     cwd=root, check=True, timeout=90)
+                                     input=b"[]", env={**clean, **extra}, cwd=root, check=True, timeout=90)
                       print("PowerShell directory probe", label, round(time.monotonic() - start, 2), "seconds", flush=True)
