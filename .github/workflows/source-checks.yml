@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        os: [ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -99,6 +99,69 @@ jobs:
               subprocess.run([python, "-IB", "check.py", "--walkthrough"], cwd=tree, check=True)
               subprocess.run([python, "-IBS", "build_console_release.py", kit], cwd=tree, check=True)
               subprocess.run([python, "-IBS", "build_console_release.py", "--verify", kit], cwd=tree, check=True)
-              # Fetch both platforms into fresh private storage. The install lab runs offline.
-              subprocess.run([sys.executable, "-IBS", "tests/verify_combined.py", "--download",
-                              "--parent", root], cwd=tree, check=True)
+              # Start from the published installer, independently pinned, using
+              # only its wheels. No credentials, shared state or live services.
+              from hashlib import sha256
+              from urllib.request import urlopen
+              from zipfile import ZipFile
+
+              artifact = root / "ResearchConsole-v1.0-rc.2.pyz"
+              digest = "33df212b81c72d611875eb2a264aaf5d483a823a9b34c5827caedef156050dad"
+              inner = "ffec2f60c4d3c9c27866b6b414549dc76c29286306df5b516fda9c499a98c700"
+              release = "https://github.com/SaveOregonSchools/research-console/releases/download/v1.0-rc.2/"
+              with urlopen(release + artifact.name, timeout=45) as stream:
+                  binary = stream.read(16 * 1024**2)
+              assert sha256(binary).hexdigest() == digest
+              artifact.write_bytes(binary)
+              wheels = root / "downloads"
+              wheels.mkdir()
+              with ZipFile(artifact) as archive:
+                  assert sha256(archive.read("ResearchConsole.pyz")).hexdigest() == inner
+                  for name in archive.namelist():
+                      if name.startswith("wheels/") and name.endswith(".whl"):
+                          assert re.fullmatch(r"wheels/[a-zA-Z0-9_.-]+\.whl", name)
+                          (wheels / Path(name).name).write_bytes(archive.read(name))
+              assert len(list(wheels.iterdir())) == 20
+              print("PASS public installer, kit and embedded dependency set", flush=True)
+              options = ["--wheels", wheels, "--identity-wheels", wheels, "--parent", root]
+              subprocess.run([sys.executable, "-IBS", artifact, "--home", root / "installed"], check=True)
+              print("PASS independent installation of downloaded RC2", flush=True)
+              subprocess.run([sys.executable, "-IBS", "tests/verify_combined.py", *options], cwd=tree, check=True)
+              if os.name == "posix":
+                  subprocess.run([sys.executable, "-IBS", "tests/identity_upgrade_lab.py", *options,
+                                  "--previous-bundle", artifact, "--previous-pin", digest,
+                                  "--previous-kit-pin", inner], cwd=tree, check=True)
+
+  windows-startup:
+    if: github.event.repository.private == false
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - name: Measure PowerShell startup with an empty private test directory
+        shell: python -IB {0}
+        run: |
+          from pathlib import Path
+          import os, subprocess, tempfile, time
+          with tempfile.TemporaryDirectory(dir=os.environ["USERPROFILE"]) as temp:
+              root = Path(temp)
+              if os.name == "nt":
+                  system = Path(os.environ["SYSTEMROOT"])
+                  shell = system / "System32/WindowsPowerShell/v1.0/powershell.exe"
+                  probe = ("$ErrorActionPreference='Stop'\n"
+                           "$null=ConvertFrom-Json -InputObject ([Console]::In.ReadToEnd())\n"
+                           "$null=[IO.Directory]::GetAccessControl([Environment]::CurrentDirectory)")
+                  os.environ.update(TMP=str(root), TEMP=str(root), TMPDIR=str(root))
+                  clean = {key: os.environ[key] for key in (
+                      "SYSTEMROOT", "WINDIR", "PROCESSOR_ARCHITECTURE", "TMP", "TEMP", "TMPDIR")}
+                  clean["PIP_CONFIG_FILE"] = os.devnull
+                  import time
+                  modules = str(shell.parent / "Modules")
+                  profile = {k: os.environ[k] for k in ("USERPROFILE","APPDATA","LOCALAPPDATA")}
+                  for label, extra in (("normal", None), ("clean", {}), ("machine modules", {"PSModulePath": modules}),
+                                       ("local profile", profile), ("profile and modules", {**profile, "PSModulePath": modules}),
+                                       ("clean again", {})):
+                      start = time.monotonic()
+                      subprocess.run([shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", probe],
+                                     input=b"[]", env=None if extra is None else {**clean, **extra},
+                                     cwd=root, check=True, timeout=90)
+                      print("PowerShell directory probe", label, round(time.monotonic() - start, 2), "seconds", flush=True)
