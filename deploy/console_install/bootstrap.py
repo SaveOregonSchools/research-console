@@ -115,8 +115,9 @@ def environment(home):
         # native libraries actually load in the newly built environment.
         run([python, "-IB", "-c",
              "import sys; sys.path.insert(0,sys.argv[1]); "
-             "from usermgr import auth, console, manage; from PIL import Image; "
+             "from usermgr import auth, console, manage; "
              "import argon2, pyotp, qrcode, sqlcipher3; "
+             "assert auth.enrollment_qr('offline-check', pyotp.random_base32()).startswith('iVBORw0KGgo'); "
              "db=sqlcipher3.connect(':memory:'); version=db.execute('PRAGMA cipher_version').fetchone(); "
              "db.close(); assert version and version[0]", home / "identity"],
             "The account service could not load its native libraries. Check the platform and "

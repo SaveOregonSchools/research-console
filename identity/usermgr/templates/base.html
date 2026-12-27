@@ -100,7 +100,12 @@
   </main>
 </div>
 {% else %}
-  {% call entry(url_for('apps.home')) %}{{ content }}{% endcall %}
+  {% call entry(url_for('apps.home')) %}
+    {{ content }}
+    {% if software_source is defined and software_source %}
+      <p><a href="{{ software_source.url }}" rel="noreferrer" title="SHA-256 {{ software_source.sha256 }}">Research Console source code (ZIP)</a></p>
+    {% endif %}
+  {% endcall %}
 {% endif %}
 </body>
 </html>

@@ -1,8 +1,9 @@
 import base64
-import io
 import re
 import secrets
+import struct
 import unicodedata
+import zlib
 from functools import wraps
 
 import pyotp
@@ -67,9 +68,26 @@ def otp_step(secret, last):
 
 def enrollment_qr(name, secret):
     uri = pyotp.TOTP(secret).provisioning_uri(name, issuer_name="Research Console")
-    buf = io.BytesIO()
-    qrcode.make(uri, box_size=5).save(buf, format="PNG")
-    return base64.b64encode(buf.getvalue()).decode()
+    qr = qrcode.QRCode(box_size=5)
+    qr.add_data(uri)
+    qr.make(fit=True)
+    return base64.b64encode(_qr_png(qr.get_matrix(), qr.box_size)).decode("ascii")
+
+
+def _qr_png(matrix, scale):
+    """Encode the QR library's square matrix, including its quiet zone, in memory."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    side = len(matrix) * scale
+    header = struct.pack(">IIBBBBB", side, side, 8, 0, 0, 0, 0)
+    pixels = bytearray()
+    for row in matrix:
+        # Grayscale, no scanline filtering. No URI or ancillary PNG metadata.
+        line = b"\0" + b"".join((b"\0" if dark else b"\xff") * scale for dark in row)
+        pixels.extend(line * scale)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
 
 
 def throttle(subject):

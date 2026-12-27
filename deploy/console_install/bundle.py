@@ -23,6 +23,10 @@ from deploy.console_install import bootstrap, prepare as op
 HOST = ("deploy/single_host/profile.py", "deploy/single_host/serve.py", "deploy/single_host/requirements.txt")
 OPERATOR = ("deploy/console_install/prepare.py", "deploy/console_install/wheels.sha256")
 IDENTITY_PINS = "deploy/console_install/identity.sha256"
+SUPPLEMENTS = {
+    "THIRD-PARTY.txt": "f6330fddb6970b307dd2ef73ca8951a42092d03a25f4a6ef989a3ca202863003",
+    "dependency-sources.json": "8e3f7bd461fa4ff96fef1dd450919a8eef92e621a89c0857cd336e89c1f9e05d",
+}
 # Explicitly reviewed input files only. Do not walk the operator's checkout,
 # copy the demo app or include arbitrary sibling files, credentials or stores.
 IDENTITY = (
@@ -48,11 +52,10 @@ IDENTITY = (
 _NATIVE = {
     "argon2_cffi_bindings": ("cp310-abi3", "manylinux_2_26_x86_64.manylinux_2_28_x86_64"),
     "cffi": ("cp314-cp314", "manylinux2014_x86_64.manylinux_2_17_x86_64"),
-    "pillow": ("cp314-cp314", "manylinux_2_27_x86_64.manylinux_2_28_x86_64"),
     "sqlcipher3": ("cp314-cp314", "manylinux_2_28_x86_64"),
 }
 _LICENSES = {"argon2_cffi": "MIT", "argon2_cffi_bindings": "MIT", "cffi": "MIT-0",
-             "pillow": "MIT-CMU", "pycparser": "BSD-3-Clause", "pyotp": "MIT", "qrcode": "BSD-3-Clause",
+             "pycparser": "BSD-3-Clause", "pyotp": "MIT", "qrcode": "BSD-3-Clause",
              "sqlcipher3": None}  # The binding includes LICENSE but no SPDX expression.
 
 
@@ -60,14 +63,14 @@ def source(name):
     return builder.host._read(ROOT, name)
 
 
-def pins(raw, *, identity=False):
+def pins(raw):
     files = {}
     for line in raw.decode("ascii").splitlines():
         checksum, _, name = line.partition("  ")
         op.require(name not in files and re.fullmatch("[a-z0-9_]+-[0-9.]+-[a-zA-Z0-9_.-]+[.]whl", name),
                    "Unexpected wheel name.")
         files[name] = op.pin(checksum)
-    op.require(list(files) == sorted(files) and len(files) == (12 if identity else 10),
+    op.require(list(files) == sorted(files) and len(files) == 10,
                "Expected the complete pinned wheel set.")
     return files
 
@@ -149,7 +152,7 @@ def identity_pins():
             abi, linux = _NATIVE[name]
             tags = [abi + "-" + linux, abi + "-win_amd64"]
         expected.update(f"{name}-{fixed[name]}-{tag}.whl" for tag in tags)
-    hashes = pins(source(IDENTITY_PINS), identity=True)
+    hashes = pins(source(IDENTITY_PINS))
     op.require(hashes.keys() == expected, "Missing account wheel, version or platform.")
     return hashes
 
@@ -195,6 +198,16 @@ def identity_payload(directory):
     return entries, ("\n".join(lines) + "\n").encode("ascii")
 
 
+def supplements():
+    """The reviewed texts travel with both installer variants, outside wheel notices."""
+    records = {}
+    for name, digest in SUPPLEMENTS.items():
+        data = source("deploy/console_install/" + name)
+        op.require(op.digest(data) == digest, "Review the changed third-party records.")
+        records[name] = data
+    return records
+
+
 def archive(directory, *, identity_wheels=None):
     inner = builder._archive()
     op.require(console_release.package(inner) == builder._runtime(), "Runtime changed while building.")
@@ -204,6 +217,7 @@ def archive(directory, *, identity_wheels=None):
         "deploy/__init__.py": b"# Bundled deployment utilities.\n",
         "deploy/console_install/__init__.py": b"# Console installer.\n",
         **{name: source(name) for name in (*HOST, *OPERATOR)},
+        **supplements(),
         **wheel_payload(directory),
         bootstrap.KIT: inner,
     }
@@ -218,7 +232,8 @@ def archive(directory, *, identity_wheels=None):
             b" | [Configure services](docs/Service-setup.md)"
             b" | [Install and verify the combined package](docs/Console-installation.md)"
             b" | [First account](docs/Console-accounts.md) | [Training site](docs/Sample-investigation.md)"
-            b" | [Upgrade and recovery](docs/Upgrade-and-recovery.md)\n"
+            b" | [Upgrade and recovery](docs/Upgrade-and-recovery.md)"
+            b" | [Third-party credits](THIRD-PARTY.txt) | [Dependency sources](dependency-sources.json)\n"
         )
         entries["requirements.lock"] += lock
     receipt = json.dumps({k: op.digest(v) for k, v in entries.items()}, sort_keys=True).encode("ascii")
@@ -259,7 +274,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--wheels", type=Path, required=True)
     parser.add_argument("--identity-wheels", type=Path,
-                        help="also include the account service, training data tool and 12 pinned wheels")
+                        help="also include the account service, training data tool and 10 pinned wheels")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--verify", action="store_true", help="compare a rebuild without writing anything")
     args = parser.parse_args()

@@ -2,7 +2,7 @@
 
 **Under active development** · [GNU AGPL v3.0](LICENSE) · [Installation](docs/Console-installation.md) · [Upgrade and recovery](docs/Upgrade-and-recovery.md) · [Contributing](CONTRIBUTING.md)
 
-[Read the v1.0-rc.1 release notes](docs/Release-candidate.md) for testing instructions, distribution checks and outstanding limitations.
+[Read the candidate release notes](docs/Release-candidate.md) for testing instructions, distribution checks and outstanding limitations.
 
 Research Console brings public records into one investigative workspace. Start with a contractor on a nonprofit’s Form 990, check Oregon campaign contributions and payments, and save the records that support a lead. You can also start with a campaign transaction and work back to a nonprofit filing.
 

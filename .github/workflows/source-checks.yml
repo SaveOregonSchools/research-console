@@ -1,0 +1,89 @@
+# Inactive review copy. Intended for the public source repository only.
+name: Public source checks
+
+"on":
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+-rc.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    if: github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      # https://github.com/actions/checkout/releases/tag/v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # https://github.com/actions/setup-python/releases/tag/v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+          architecture: x64
+
+      - name: Check pinned dependencies, offline suite, walkthrough and source kit
+        shell: python -IB {0}
+        run: |
+          from pathlib import Path
+          import os, re, shutil, subprocess, sys, tempfile
+
+          # Only the exact pins and Windows marker in the public README's requirements.
+          hashes = {}
+          for line in Path("deploy/console_install/wheels.sha256").read_text("ascii").splitlines():
+              digest, filename = line.split("  ")
+              name, version, tags = filename.split("-", 2)
+              if not re.fullmatch(r"[0-9a-f]{64}", digest) or not tags.endswith(".whl"):
+                  raise ValueError("Invalid wheel pin")
+              hashes.setdefault((name.lower(), version), []).append("--hash=sha256:" + digest)
+
+          locked = []
+          for line in Path("requirements.txt").read_text("ascii").splitlines():
+              pin, marker, condition = line.partition(" ; ")
+              if marker and condition != 'platform_system == "Windows"':
+                  raise ValueError("Unreviewed platform condition")
+              if not re.fullmatch(r"[A-Za-z0-9_]+==[0-9]+(?:\.[0-9]+)+", pin):
+                  raise ValueError("Expected an exact package pin")
+              name, version = pin.split("==")
+              locked.append(" ".join([line, *hashes[name.lower(), version]]))
+
+          os.umask(0o077)
+          with tempfile.TemporaryDirectory(dir="/tmp" if os.name == "posix" else os.environ["RUNNER_TEMP"]) as temp:
+              root = Path(temp).resolve()
+              lock, env, kit = root / "pins.txt", root / "env", root / "console.pyz"
+              # Fixture paths require trusted ancestors. Keep runner checkout
+              # modes intact and create a private copy without inherited modes.
+              tree = root / "source"
+              tree.mkdir()
+              for path in Path(".").rglob("*"):
+                  if ".git" in path.parts:
+                      continue
+                  if path.is_symlink():
+                      raise ValueError("Unexpected source link")
+                  if path.is_file():
+                      (tree / path).parent.mkdir(parents=True, exist_ok=True)
+                      shutil.copyfile(path, tree / path)
+              lock.write_text("\n".join(locked) + "\n", encoding="ascii")
+              subprocess.run([sys.executable, "-IB", "-m", "venv", env], check=True)
+              python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+              pip = [python, "-IB", "-m", "pip", "--isolated", "--disable-pip-version-check"]
+              subprocess.run([*pip, "install", "--no-cache-dir", "--only-binary=:all:",
+                              "--require-hashes", "--no-deps", "-r", lock], check=True)
+              subprocess.run([*pip, "check"], check=True)
+              subprocess.run([python, "-IB", "check.py"], cwd=tree, check=True)
+              subprocess.run([python, "-IB", "check.py", "--walkthrough"], cwd=tree, check=True)
+              subprocess.run([python, "-IBS", "build_console_release.py", kit], cwd=tree, check=True)
+              subprocess.run([python, "-IBS", "build_console_release.py", "--verify", kit], cwd=tree, check=True)
+              # Fetch both platforms into fresh private storage. The install lab runs offline.
+              subprocess.run([sys.executable, "-IBS", "tests/verify_combined.py", "--download",
+                              "--parent", root], cwd=tree, check=True)

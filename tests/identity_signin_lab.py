@@ -38,6 +38,7 @@ CASES = MOUNT + "/cases"
 CASE = "Fictional summer review"
 MANAGER = "training-manager"
 LOGIN = "/usermgr/login"
+OFFER = "https://releases.example.invalid/research/fictional-source.zip"
 LAUNCH = "/usermgr/launch/research-console"
 CERT = "training-root.crt"
 
@@ -324,7 +325,7 @@ class Browser:
                 assert "https://" + WORKER not in page
                 return page
 
-    def sign_in(self, code):
+    def sign_in(self, code, *, offer=False):
         root = MOUNT + "/"
         self.request("/", status=302, redirect="/usermgr/")
         self.request("/usermgr/", status=303, redirect=LOGIN)
@@ -339,7 +340,8 @@ class Browser:
                      status=303, redirect=LAUNCH + "?handoff=1")
         self.launch()
         self.logout()
-        csrf = field(self.request(LOGIN), "csrf")
+        login = self.request(LOGIN)
+        csrf = field(login, "csrf")
         self.request(LOGIN, dict(csrf=csrf, username=MANAGER, password=self.password, app=""),
                      status=303, redirect=LAUNCH + "?handoff=1")
         page = self.launch()
@@ -347,6 +349,9 @@ class Browser:
         self.request(LAUNCH, status=303, redirect=ACCOUNT + root)
         self.request(root)
         assert "/combined" not in page and MOUNT + "/administration" in page
+        for html in (login, page):
+            assert (f'href="{OFFER}" rel="noreferrer" title="SHA-256 {"a" * 64}"' in html) == offer
+            assert ("Research Console source code (ZIP)" in html) == offer
         if self.guided:
             assert "Fictional training data" in page and "Try a first investigation" not in page
             assert NAME_REPORT not in page and PARTIES not in page
@@ -592,6 +597,7 @@ def exercise(tmp, options):
     python = home / ("service/Scripts/python.exe" if os.name == "nt" else "service/bin/python")
     if guided:
         code = guided_setup(tmp, installer)
+        (home / "source-offer.json").write_bytes(op.canonical(dict(url=OFFER, kit_sha256=kit, sha256="a" * 64)))
     else:
         run(sys.executable, "-IBS", installer, "--home", home)
         code = run(*command(python, "initialize")).decode("ascii").strip()
@@ -615,7 +621,7 @@ def exercise(tmp, options):
                 if restart:
                     browser.revoke()
                 else:
-                    browser.sign_in(code)
+                    browser.sign_in(code, offer=guided)
                     browser.save()
                 browser.gateway = None
     run(python, "-IB", home / bootstrap.ACCOUNTS, "verify", "--state", state, "--keys", tmp / "keys")

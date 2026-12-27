@@ -35,9 +35,10 @@ class AccountPackage(TestCase):
 
     def test_cross_platform_pins_and_shared_dependency_drift(self):
         pins = bundle.identity_pins()
-        self.assertEqual(len(pins), 12)
-        self.assertEqual(sum(f.endswith("win_amd64.whl") for f in pins), 4)
-        self.assertEqual(sum("manylinux" in f for f in pins), 4)
+        self.assertEqual(len(pins), 10)
+        self.assertFalse(any(f.startswith("pillow-") for f in pins))
+        self.assertEqual(sum(f.endswith("win_amd64.whl") for f in pins), 3)
+        self.assertEqual(sum("manylinux" in f for f in pins), 3)
         self.assertEqual(sum(f.endswith("none-any.whl") for f in pins), 4)
         original = bundle.source
         for filename, term, replacement in (

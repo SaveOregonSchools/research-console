@@ -85,6 +85,8 @@
 .mh-line { flex-wrap:wrap; align-items:flex-start; gap:16px }
 .mh-line label { display:grid; gap:5px; min-width:min(165px,100%); flex:1; font-weight:600 }
 .mh-line label:first-of-type { flex-grow:2 }
+.mh-line label.mh-choice-field { min-width:min(255px,100%) }
+#report-results { scroll-margin-top:90px }
 .mh-choices { padding:.4rem 1rem; margin:1rem 0; min-width:0; max-height:22rem; overflow:auto; border:1px solid var(--rc-line); border-radius:10px }
 .mh-choices label { display:flex; align-items:baseline; gap:.7rem; padding:.7rem .3rem; cursor:pointer; overflow-wrap:anywhere }
 .mh-choices label + label { border-top:1px solid var(--rc-line) }
@@ -136,6 +138,11 @@
   #board-text article { border-top:1px solid var(--rc-line); padding:16px 0 4px; overflow-wrap:anywhere }
 }
 .mh-table tr:last-child td { border:0 }
+.mh-row-summary { display:none }
+@media screen and (max-width:760px) {
+  .mh-row-summary { display:grid; gap:3px; width:min(230px,70vw); white-space:normal; overflow-wrap:anywhere; margin-bottom:8px }
+  .mh-row-summary span:last-child { font-size:13px; color:#3c5366 }
+}
 .mh-save { background:transparent; border:0; padding:5px 0; font:600 14px/1.4 var(--rc-sans); cursor:pointer }
 .mh-save:hover,.mh-open:hover strong { text-decoration:underline }
 .mh-related { display:inline-flex; align-items:center; gap:5px; cursor:pointer; padding:5px 0; color:var(--rc-teal); border:0; background:transparent; font:500 14px/1.4 var(--rc-sans) }

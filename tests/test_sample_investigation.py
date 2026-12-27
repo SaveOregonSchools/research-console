@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 from secrets import token_urlsafe
 from tempfile import TemporaryDirectory
+from time import monotonic
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -18,7 +19,7 @@ from werkzeug.test import Client
 import build_module_host
 from deploy.console_install import prepare
 from deploy.single_host import profile
-from research_console import module_ingress, module_server, sample_investigation as sample
+from research_console import module_cfor, module_ingress, module_server, sample_investigation as sample
 from research_console.module_access import ModuleAccess
 from research_console.module_bundles import EXPANDED
 from research_console.module_registry import Registry
@@ -30,6 +31,7 @@ PERSON = "Casey R Vale Jr"
 TITLE = "Fictional contractor review"
 PEOPLE = "/module/irs990/people_lookup_v2"
 PAYMENTS = "/module/cfor/contributor_payee_search"
+HISTORY = "/module/cfor/amended_transaction_chains"
 OUTSIDE = "/module/cfor/outside_money"
 MODULES = ("irs990", "cfor")
 
@@ -178,6 +180,104 @@ class Investigation(unittest.TestCase):
 
     def tearDown(self):
         self.assertEqual(sample.verify(self.root, self.pin), self.settings)
+
+    def test_return_from_history_review_and_save_runs_the_original_search_once(self):
+        for path in (PEOPLE, PAYMENTS, HISTORY):
+            self.assertIn('action="#report-results"', self.fetch(path))
+        current = self.report(PAYMENTS, name=PERSON, match="exact", year="2024")
+        self.assertNotIn("Return to results", current)
+        self.assertEqual(current.count('id="report-results"'), 1)
+        rows = self.csv(PAYMENTS, current)
+        index = next(n for n, r in enumerate(rows) if r["Transaction ID"] == "102")
+        links = re.findall(r'<form method="post" action="[^"]*' + HISTORY + r'">.*?</form>', current, re.S)
+        prepared = self.fetch(HISTORY, self.form(links[index], "prepare"))
+        self.assertIn("Return to results", prepared)
+        history = self.fetch(HISTORY, self.form(prepared, "run", transaction_id="102", original_id="101",
+                                                filer_id="77"))
+        self.assertIn("Superseded", history)
+        self.assertEqual(history.count('id="report-results"'), 1)
+        self.assertLess(history.index('id="report-results"'), history.index("Return to results"))
+        self.assertIn("Transaction 101 · Superseded", history)
+        self.assertIn("Transaction 102 · Current", history)
+        button, = (tag for tag in re.findall(r"<form\b.*?</form>", history, re.S) if "Return to results" in tag)
+        self.assertIn(PAYMENTS + '#report-results"', button)
+        self.assertNotIn(PERSON, button)
+        self.assertEqual(re.findall(r'name="(\w+)"', button), ["action", "ticket"])
+        original = self.form(button, "return_results")
+        returned = self.fetch(PAYMENTS, original)
+        self.assertIn('id="report-results" tabindex="-1"', returned)
+        self.assertEqual(self.csv(PAYMENTS, returned), rows)
+        self.fetch(PAYMENTS, original, status=403)
+        review = self.fetch(PAYMENTS, self.form(returned, "review", nth=index))
+        self.assertIn("Later changes unknown.", review)
+        self.assertNotIn("Current version unverified.", review)
+        repeated = self.fetch(PAYMENTS, self.form(review, "return_results"))
+        self.assertEqual(self.csv(PAYMENTS, repeated), rows)
+        self.assertNotIn(TITLE, self.fetch("/cases"))
+        review = self.fetch(PAYMENTS, self.form(repeated, "review", nth=index))
+        saved = self.fetch(PAYMENTS, self.form(review, "save", title=TITLE))
+        again = self.fetch(PAYMENTS, self.form(saved, "return_results"))
+        self.assertEqual(self.csv(PAYMENTS, again), rows)
+        self.assertIn("Starting record", self.fetch(PAYMENTS, self.form(again, "follow", nth=index)))
+        self.assertNotIn("return_results", self.fetch("/cases"))
+
+    def test_returns_reject_substitution_reuse_revocation_and_expiry(self):
+        def ticket():
+            results = self.report(PAYMENTS, name=PERSON, year="2024", match="exact")
+            review = self.fetch(PAYMENTS, self.form(results, "review"))
+            return self.form(review, "return_results")
+
+        wrong_owner = ticket()
+        self.fetch(PAYMENTS, wrong_owner, login=self.second, status=403)
+        self.fetch(PAYMENTS, wrong_owner, status=403)
+        self.fetch(HISTORY, ticket(), status=403)
+        self.fetch(PAYMENTS, dict(ticket(), name="Someone else"), status=403)
+        changed = ticket()
+        with patch.object(module_server.CampaignFinance, "release_for", return_value="new-publication"):
+            self.fetch(PAYMENTS, changed, status=403)
+        stale = ticket()
+        with patch("research_console.module_host.monotonic", return_value=monotonic() + 310):
+            self.fetch(PAYMENTS, stale, status=403)
+        rotated = ticket()
+        self.handles[self.owners[self.login]][CONSOLE] = token_urlsafe(32)
+        self.fetch(PAYMENTS, rotated, status=403)
+        revoked = ticket()
+        del self.handles[self.owners[self.login]]["cfor"]
+        self.fetch(PAYMENTS, revoked, status=404)
+
+    def test_irs_return_expires_independently_of_the_case_save(self):
+        anchor = self.report(PEOPLE, name="000000001", part_role="contractor", year="2024")
+        review = self.fetch(PEOPLE, self.form(anchor, "review"))
+        again = self.fetch(PEOPLE, self.form(review, "return_results"))
+        self.assertIn("Filing F1 · 2024", again)
+        self.assertEqual(self.csv(PEOPLE, again), self.csv(PEOPLE, anchor))
+        now = monotonic()
+        with patch("research_console.module_host.monotonic", return_value=now + 240):
+            review = self.fetch(PEOPLE, self.form(again, "review"))
+        with patch("research_console.module_host.monotonic", return_value=now + 310):
+            saved = self.fetch(PEOPLE, self.form(review, "save", title=TITLE))
+            self.assertIn("Evidence saved", saved)
+            self.assertNotIn("Return to results", saved)
+
+    def test_previous_amendment_caution_survives_case_reopen_with_context(self):
+        project = module_cfor._payment_projection
+
+        def old_observation(tool, headers, data, *, release_version):
+            fields = project(tool, headers, data)
+            fields["version"] += " · " + release_version + " in this release"
+            return fields
+
+        with patch.object(module_cfor, "_payment_projection", old_observation):
+            report = self.report(PAYMENTS, name=PERSON, match="exact", year="2024")
+        review = self.fetch(PAYMENTS, self.form(report, "review"))
+        self.fetch(PAYMENTS, self.form(review, "save", title=TITLE))
+        self.start()
+        case = self.fetch("/cases", self.form(self.fetch("/cases"), "open"))
+        self.assertIn("Current version unverified.", case)
+        self.assertIn("Current in this release", case)
+        self.assertIn("The version label describes the imported release.", case)
+        self.assertNotIn("Later changes unknown.", case)
+        self.assertNotIn("Return to results", case)
 
     def test_forward_ambiguity_history_reverse_and_private_case(self):
         self.fetch(PEOPLE, login="", status=403)

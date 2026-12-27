@@ -1,0 +1,180 @@
+[
+  {
+    "file": "argon2_cffi-25.1.0.tar.gz",
+    "sha256": "694ae5cc8a42f4c4e2bf2ca0e64e51e23a040c6a517a85074683d3959e1346c1",
+    "size": 45706,
+    "url": "https://files.pythonhosted.org/packages/0e/89/ce5af8a7d472a67cc819d5d998aa8c82c5d860608c4db9f46f1162d7dab9/argon2_cffi-25.1.0.tar.gz",
+    "wheels": [
+      "argon2_cffi-25.1.0-py3-none-any.whl"
+    ]
+  },
+  {
+    "file": "argon2_cffi_bindings-26.2.0.tar.gz",
+    "sha256": "f21ab89bb9850f32b9ca038d9961424bb0d3669d579cbbbfed068cffa6fc0643",
+    "size": 1792536,
+    "url": "https://files.pythonhosted.org/packages/76/3b/f7bd1daac24c7017b6d09d05c56bb3f71aaae76b2ac4234ed2c00e0dd2d2/argon2_cffi_bindings-26.2.0.tar.gz",
+    "wheels": [
+      "argon2_cffi_bindings-26.2.0-cp310-abi3-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl",
+      "argon2_cffi_bindings-26.2.0-cp310-abi3-win_amd64.whl"
+    ]
+  },
+  {
+    "file": "blinker-1.9.0.tar.gz",
+    "sha256": "b4ce2265a7abece45e7cc896e98dbebe6cead56bcf805a3d23136d145f5445bf",
+    "size": 22460,
+    "url": "https://files.pythonhosted.org/packages/21/28/9b3f50ce0e048515135495f198351908d99540d69bfdc8c1d15b73dc55ce/blinker-1.9.0.tar.gz",
+    "wheels": [
+      "blinker-1.9.0-py3-none-any.whl"
+    ]
+  },
+  {
+    "file": "cffi-2.1.1.tar.gz",
+    "sha256": "dd31f52ea1086513bb9df30f8fcee9b8918323ae067a3d5b78bc826a000712be",
+    "size": 530807,
+    "url": "https://files.pythonhosted.org/packages/9e/ef/008a1939e372c06329a3fce4279c02f328488f3526744906eeec3da7ad5f/cffi-2.1.1.tar.gz",
+    "wheels": [
+      "cffi-2.1.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "cffi-2.1.1-cp314-cp314-win_amd64.whl"
+    ]
+  },
+  {
+    "file": "click-8.5.1.tar.gz",
+    "sha256": "9bbfada76703fd1d784b83eea012e3e8c6a001a876543ef104fa56aaaeb072b4",
+    "size": 399151,
+    "url": "https://files.pythonhosted.org/packages/45/37/edbf1b0707709013c0cf2e8317e03d97ed29bf4cac709fe328904ae92a38/click-8.5.1.tar.gz",
+    "wheels": [
+      "click-8.5.1-py3-none-any.whl"
+    ]
+  },
+  {
+    "file": "colorama-0.4.6.tar.gz",
+    "sha256": "08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44",
+    "size": 27697,
+    "url": "https://files.pythonhosted.org/packages/d8/53/6f443c9a4a8358a93a6792e2acffb9d9d5cb0a5cfd8802644b7b1c9a02e4/colorama-0.4.6.tar.gz",
+    "wheels": [
+      "colorama-0.4.6-py2.py3-none-any.whl"
+    ]
+  },
+  {
+    "file": "conan_export.tgz",
+    "sha256": "96da6bab313a8028e7a84651cec852b780d4f40d29c34d4d99dbf1c10c989525",
+    "size": 331,
+    "url": "https://center2.conan.io/v2/conans/openssl/3.6.0/_/_/revisions/89e8af1d4a21afcac0557079d23d8890/files/conan_export.tgz"
+  },
+  {
+    "file": "conanfile.py",
+    "sha256": "9a3439b0bf8b4c0bbcd622c47e49c962058d4e4bf391cea5e0c5cda6a9294328",
+    "size": 30292,
+    "url": "https://center2.conan.io/v2/conans/openssl/3.6.0/_/_/revisions/89e8af1d4a21afcac0557079d23d8890/files/conanfile.py"
+  },
+  {
+    "file": "conanmanifest.txt",
+    "sha256": "f19b1d9dc6605ff118b303c6c7a8b47e87bf1ef6aef1f1c31769666e8da36a3d",
+    "size": 106,
+    "url": "https://center2.conan.io/v2/conans/openssl/3.6.0/_/_/revisions/89e8af1d4a21afcac0557079d23d8890/files/conanmanifest.txt"
+  },
+  {
+    "file": "flask-3.1.3.tar.gz",
+    "sha256": "0ef0e52b8a9cd932855379197dd8f94047b359ca0a78695144304cb45f87c9eb",
+    "size": 759004,
+    "url": "https://files.pythonhosted.org/packages/26/00/35d85dcce6c57fdc871f3867d465d780f302a175ea360f62533f12b27e2b/flask-3.1.3.tar.gz",
+    "wheels": [
+      "flask-3.1.3-py3-none-any.whl"
+    ]
+  },
+  {
+    "file": "itsdangerous-2.2.0.tar.gz",
+    "sha256": "e0050c0b7da1eea53ffaf149c0cfbb5c6e2e2b69c4bef22c81fa6eb73e5f6173",
+    "size": 54410,
+    "url": "https://files.pythonhosted.org/packages/9c/cb/8ac0172223afbccb63986cc25049b154ecfb5e85932587206f42317be31d/itsdangerous-2.2.0.tar.gz",
+    "wheels": [
+      "itsdangerous-2.2.0-py3-none-any.whl"
+    ]
+  },
+  {
+    "file": "jinja2-3.1.6.tar.gz",
+    "sha256": "0137fb05990d35f1275a587e9aee6d56da821fc83491a0fb838183be43f66d6d",
+    "size": 245115,
+    "url": "https://files.pythonhosted.org/packages/df/bf/f7da0350254c0ed7c72f3e33cef02e048281fec7ecec5f032d4aac52226b/jinja2-3.1.6.tar.gz",
+    "wheels": [
+      "jinja2-3.1.6-py3-none-any.whl"
+    ]
+  },
+  {
+    "file": "libffi-v3.4.6.tar.gz",
+    "sha256": "9ac790464c1eb2f5ab5809e978a1683e9393131aede72d1b0a0703771d3c6cda",
+    "size": 598175,
+    "url": "https://codeload.github.com/libffi/libffi/tar.gz/refs/tags/v3.4.6"
+  },
+  {
+    "file": "markupsafe-3.0.4.tar.gz",
+    "sha256": "2e9ad7dd851bf45fab9f75cbff4cb493fee9979e8d8c7c9c3ee119022518edd6",
+    "size": 153777,
+    "url": "https://files.pythonhosted.org/packages/38/9b/e422a865e1d5d57d0e509b4e0bf1c1a70a7f6382c29a5aa428df994c8bc8/markupsafe-3.0.4.tar.gz",
+    "wheels": [
+      "markupsafe-3.0.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "markupsafe-3.0.4-cp314-cp314-win_amd64.whl"
+    ]
+  },
+  {
+    "file": "openssl-3.6.0.tar.gz",
+    "sha256": "b6a5f44b7eb69e3fa35dbf15524405b44837a481d43d81daddde3ff21fcbb8e9",
+    "size": 54974351,
+    "url": "https://github.com/openssl/openssl/releases/download/openssl-3.6.0/openssl-3.6.0.tar.gz"
+  },
+  {
+    "file": "pycparser-3.12.tar.gz",
+    "sha256": "f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6",
+    "size": 158785,
+    "url": "https://files.pythonhosted.org/packages/cb/27/eeb9f307bf07060f3d9f9aa0fb8c15b01bdfded0a941e4b2719c7f94cacd/pycparser-3.12.tar.gz",
+    "wheels": [
+      "pycparser-3.12-py3-none-any.whl"
+    ]
+  },
+  {
+    "file": "pyotp-2.12.5.tar.gz",
+    "sha256": "523736bbde58bfed2dc08876dbd58fceca051bf8f48ca553063b73f033cda54c",
+    "size": 28957,
+    "url": "https://files.pythonhosted.org/packages/8f/0d/ae97f995208666bcf3e2ff671fcdf857e9eecbaee07886dd7fc366f7b17c/pyotp-2.12.5.tar.gz",
+    "wheels": [
+      "pyotp-2.12.5-py3-none-any.whl"
+    ]
+  },
+  {
+    "file": "qrcode-8.3.1.tar.gz",
+    "sha256": "1cfeaea9b4412af65ed8a9975473e892d00e6e2fee81fa1ba2d4c6e75a103760",
+    "size": 61293,
+    "url": "https://files.pythonhosted.org/packages/36/c6/bc72f854906221b32dabed4c1b4b8647870356aeb62b54e3d00758abbd72/qrcode-8.3.1.tar.gz",
+    "wheels": [
+      "qrcode-8.3.1-py3-none-any.whl"
+    ]
+  },
+  {
+    "file": "sqlcipher3-0.6.5.tar.gz",
+    "sha256": "368a77f1bc8f6a5b88a7b0774bcf681dc8127511948727a359223629efd9d634",
+    "size": 2731433,
+    "url": "https://files.pythonhosted.org/packages/8b/89/6f67a4ea4e837f32b837808665c03b9caca82b3df699c870676b362d6df5/sqlcipher3-0.6.5.tar.gz",
+    "wheels": [
+      "sqlcipher3-0.6.5-cp314-cp314-manylinux_2_28_x86_64.whl",
+      "sqlcipher3-0.6.5-cp314-cp314-win_amd64.whl"
+    ]
+  },
+  {
+    "file": "waitress-3.0.2.tar.gz",
+    "sha256": "682aaaf2af0c44ada4abfb70ded36393f0e307f4ab9456a215ce0020baefc31f",
+    "size": 179901,
+    "url": "https://files.pythonhosted.org/packages/bf/cb/04ddb054f45faa306a230769e868c28b8065ea196891f09004ebace5b184/waitress-3.0.2.tar.gz",
+    "wheels": [
+      "waitress-3.0.2-py3-none-any.whl"
+    ]
+  },
+  {
+    "file": "werkzeug-3.1.9.tar.gz",
+    "sha256": "55ca7c70a75689be937aa27f8ff4b018f06ff4838fc73045560bf0f5a1291060",
+    "size": 940188,
+    "url": "https://files.pythonhosted.org/packages/a4/34/4dd12fc8bb7d61c91467ec3efe415ffa7d5456f799954b40c5bbaeae470e/werkzeug-3.1.9.tar.gz",
+    "wheels": [
+      "werkzeug-3.1.9-py3-none-any.whl"
+    ]
+  }
+]

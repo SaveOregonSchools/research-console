@@ -4,6 +4,7 @@ Run this trusted operator from outside the staged release. The profile and
 manifest pin are supplied by the installer, never discovered from a client.
 """
 from hashlib import sha256
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ import sys
 from textwrap import indent
 from urllib.parse import urlsplit
 from uuid import UUID
+from zipfile import BadZipFile, ZipFile
 
 
 KEYS = {"release", "manifest", "origin", "manager", "installation", "cases",
@@ -88,6 +90,39 @@ def read(path, limit=65536, *, private=False):
 
 def encode(data):
     return (json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+
+
+def source_offer(home, *, manifest=None):
+    """Optional release-local link, never a client header, download handler or network request."""
+    path = home / "source-offer.json"
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return None
+    data = json.loads(read(path, 2048).decode("ascii"), object_pairs_hook=unique)
+    require(type(data) is dict and data.keys() == {"url", "sha256", "kit_sha256"}
+            and all(type(v) is str for v in data.values()), "source offer")
+    kit = read(home / "ResearchConsole.pyz", 8 * 1024**2)
+    require(re.fullmatch("[0-9a-f]{64}", data["sha256"])
+            and data["kit_sha256"] == sha256(kit).hexdigest(),
+            "source offer release mismatch")
+    if manifest is not None:
+        # A manually selected candidate can live outside the launcher home.
+        # Use its validated runtime identity, independent of directory layout.
+        try:
+            with ZipFile(BytesIO(kit)) as z:
+                name = "runtime/SHA256SUMS"
+                require(z.namelist().count(name) == 1 and 0 < z.getinfo(name).file_size <= 65536
+                        and sha256(z.read(name)).hexdigest() == manifest, "source offer runtime mismatch")
+        except BadZipFile as error:
+            raise ValueError("invalid source offer kit") from error
+    # Static versioned archive. No userinfo, local paths, query tokens, URL
+    # escapes, redirects handled by this server, or client-controlled labels.
+    url = data["url"]
+    label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    require(re.fullmatch(rf"https://(?:{label}\.)+[a-z]{{2,63}}(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)+[.]zip", url)
+            and len(urlsplit(url).hostname) <= 253, "source offer URL")
+    return data
 
 
 def release(root, pin):
@@ -483,6 +518,7 @@ def main():
     require((len(args) == 2 and args[0] == "check") or
             (len(args) == 3 and args[0] in ("render", "stage-key")), "usage")
     cfg = load(Path(args[1]))
+    source_offer(Path(__file__).resolve(strict=True).parents[2], manifest=cfg["manifest"])
     if args[0] != "check":
         (render if args[0] == "render" else stage_key)(cfg, Path(args[2]))
     print("PASS M227", args[0])

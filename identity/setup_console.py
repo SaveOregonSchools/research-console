@@ -158,6 +158,7 @@ def load(state, keys, *, verify=False):
         from research_console import sample_investigation
         sample = sample_investigation.verify(state / "rc-fictional", policy["sample"])
     if verify:
+        profile.source_offer(ROOT)
         verify_client(state, policy, sample)
     os.environ["USERMGR_APP_PORTS"] = json.dumps(ports)
     os.environ["USERMGR_RECHECK_HASHES"] = json.dumps({CONSOLE: policy["directory"]})
@@ -170,7 +171,9 @@ def application(store, *, origin):
     """Launch built-in reports on the Console host in a new installation."""
     from flask import abort, g, redirect, render_template_string, request
 
+    offer = profile.source_offer(ROOT)
     app = account_service(store, origin=origin)
+    app.jinja_env.globals["software_source"] = offer
     suffix = "" if app.config["RC_SITE_443"] else ":" + str(app.config["APP_PORTS"][ROUTES[CONSOLE]])
     console = origin + suffix + ROUTES[CONSOLE]
 

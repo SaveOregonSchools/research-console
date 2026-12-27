@@ -222,7 +222,7 @@ def _projection(tool, headers, data):
     return specialist.evidence("cfor", tool, headers, [native], 1)
 
 
-def _payment_projection(tool, headers, data):
+def _payment_projection(tool, headers, data, *, release_version=None):
     # The case format requires a clean title. Keep every filed character in
     # the signed observation and make padding visible even in normal HTML.
     # Do not change the result row, name matching, or the general validators.
@@ -233,6 +233,17 @@ def _payment_projection(tool, headers, data):
     if not title:
         return None
     fields = _projection(tool, headers, dict(data, contributor_payee=title))
+    if fields and release_version is not None:
+        # Only the native reader resolves transaction versions for a release.
+        # Replace the fixed trailing caution, never a phrase in filed text.
+        caution = specialist._AMENDMENTS
+        if (tool not in (TRANSACTIONS, PARTIES, AMENDMENTS) or release_version not in ("Current", "Superseded")
+                or not caution.startswith("Current version unverified. ")
+                or not fields["detail"].endswith(" · " + caution)):
+            return None
+        fields["version"] += " · " + release_version + " in this release"
+        fields["detail"] = (fields["detail"].removesuffix(caution) + "Later changes unknown. "
+                            + caution.removeprefix("Current version unverified. "))
     if fields and title != filed:
         left = len(filed) - len(filed.lstrip(" "))
         right = len(filed) - len(filed.rstrip(" "))
@@ -321,11 +332,10 @@ def _payment(tool, record, *, evidence=True):
             filer=record.counterparty, contributor_payee=name, subtype=subtype, transaction_direction=direction,
             tran_date_iso=record.date, filed_date_iso=filed or None, source_process_status=process,
             source_line_number=int(line.split("-", 1)[0]), amount=raw, is_deleted=0, is_complete=1,
-            chain_row_count=d["Version count"])) if evidence else None
+            chain_row_count=d["Version count"]), release_version=current) if evidence else None
         if fields:
             if "-" in line:
                 fields["locator"] += "-" + line.partition("-")[2]
-            fields["version"] += " · " + current + " in this release"
             if review:
                 fields["detail"] += " " + review
     if tool == AMENDMENTS:

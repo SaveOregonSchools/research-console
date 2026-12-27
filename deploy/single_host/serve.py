@@ -26,6 +26,7 @@ def _operator():
 
 profile = _operator()
 TRAINING = "research_console.fictional_training"
+SOURCE = "research_console.source_offer"
 
 
 def training(config):
@@ -65,7 +66,7 @@ def training(config):
 def accepts(env, origin, routes):
     method = env.get("REQUEST_METHOD")
     path = env.get("PATH_INFO")
-    if (TRAINING in env or env.get("REMOTE_ADDR") != "127.0.0.1" or env.get("HTTP_HOST") != origin.removeprefix("https://")
+    if (TRAINING in env or SOURCE in env or env.get("REMOTE_ADDR") != "127.0.0.1" or env.get("HTTP_HOST") != origin.removeprefix("https://")
             or env.get("REQUEST_URI") != path or env.get("SCRIPT_NAME") or env.get("QUERY_STRING")
             or path not in routes or any(k.startswith("HTTP_") and k not in (
                 "HTTP_HOST", "HTTP_COOKIE", "HTTP_CONNECTION", "HTTP_ORIGIN", "HTTP_X_RC_PROXY") for k in env)):
@@ -79,7 +80,7 @@ def accepts(env, origin, routes):
             and env.get("HTTP_ORIGIN") in (None, origin))
 
 
-def guard(app, origin, routes, *, sample=False):
+def guard(app, origin, routes, *, sample=False, offer=None):
     # Raw URI and method checks are repeated at this boundary. The wrapped
     # module_server alone authenticates cookies, proxies, grants and workspaces.
     def serve(env, respond):
@@ -89,6 +90,8 @@ def guard(app, origin, routes, *, sample=False):
             return [b""]
         if sample and env["PATH_INFO"] == "/":
             env = {**env, TRAINING: True}
+        if offer:
+            env = {**env, SOURCE: offer}
         return app(env, respond)
     return serve
 
@@ -99,6 +102,7 @@ def application(config):
                     and not any(k.split(".", 1)[0] == "research_console" for k in sys.modules)
                     and not any(k.upper().startswith("RC_") for k in os.environ), "ambient Console")
     values = profile.environment(config)
+    offer = profile.source_offer(Path(__file__).resolve(strict=True).parents[2], manifest=config["manifest"])
     routes = profile.routes(config)
     runtime = Path(config["release"]) / "runtime"
     sys.path.insert(0, str(runtime))
@@ -107,7 +111,7 @@ def application(config):
     from research_console import module_server
     profile.require(Path(module_server.__file__).resolve(strict=True) ==
                     runtime / "research_console/module_server.py", "unexpected module")
-    return guard(module_server.application(), values["RC_ORIGIN"], routes, sample=training(config))
+    return guard(module_server.application(), values["RC_ORIGIN"], routes, sample=training(config), offer=offer)
 
 
 def listener(app, port):

@@ -14,6 +14,5 @@ pycparser==3.12
 sqlcipher3==0.6.5
 PyOTP==2.12.5
 qrcode==8.3.1
-pillow==13.0.0
 gunicorn==27.0.1 ; sys_platform == "linux"
 packaging==26.2 ; sys_platform == "linux"

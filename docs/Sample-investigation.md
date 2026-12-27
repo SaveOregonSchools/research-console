@@ -10,7 +10,7 @@ For a new site, use [guided setup](First-install.md) and choose training. For an
 
 1. Open **Contractors and officers** in **All tools**. Set the filer EIN to `000000001`, tax year to `2024` and role to contractor. Keep the default name matching. Select **Run report**. North Example Fund reports **Casey R Vale Jr** for **$125,000** in consulting compensation. Filing **F1**, Part VII B covers a period ending December 31, 2024. The payment date is unknown.
 2. Choose **Save to private case**. Check F1, import row 1 and the fictional release label. Type `Fictional contractor review` under **New case title** and choose **Create case and save**. This saves a dated summary. There is no original XML in the kit.
-3. Run the same contractor search again and select **Follow name**. Look at the starting record, another officer filing and the campaign records. This broad search compares prefixes. It can also find a business. A name match leaves identity unresolved.
+3. Choose **Return to results** and then **Follow name**. Look at the starting record, another officer filing and the campaign records. This broad search compares prefixes. It can also find a business. A name match leaves identity unresolved.
 4. Open **Contributors and payees**. Enter `Casey R Vale Jr`, year `2024` and **Exact normalized name**. Keep both roles and leave all other fields blank. Expect three current transactions for committee **77**.
 
 | ID | Reported name | Committee record | What to check |
@@ -19,13 +19,16 @@ For a new site, use [guided setup](First-install.md) and choose training. For an
 | 103 | Casey R Vale Jr | Paid $600 on June 17 | Keep payments separate from contributions. |
 | 104 | Casey T Vale Sr | Received $75 on June 8 | Initial and suffix differ. Exact normalization can omit both. |
 
-5. Open **Amendment history**. Use transaction `102`, original `101` and filer `77`. The superseded $100 and current $125 represent **one** contribution. Return to the exact search and choose **Save to private case** on 102. Confirm the original ID and source line 103. Select your **Existing case** and **Save to case**.
-6. From the same campaign search, select **Follow name** on 102. Refine **Contractors and officers** with the full filed name, **Exact filed name**, both roles and year `2024`. Expect F1 and **F2**, an officer listing at West Example Fund. Neither the officer nor either campaign role is automatically attributable to the contractor.
-7. Reopen **My cases**. Check the F1 and 102 citations and their distinct release labels. Leave the other candidates unresolved. A second training researcher with the same grants should see neither your case title nor either private citation.
+5. On row **102**, choose **Amendment history**. Check transaction `102`, original `101` and filer `77`, then run the report. The superseded $100 and current $125 represent **one** contribution. “Current in this release” refers to the imported snapshot. A later filing could change it.
+6. Choose **Return to results**, then **Save to private case** on 102. Confirm the original ID and source line 103. Select your **Existing case** and **Save to case**.
+7. From **Evidence saved**, choose **Return to results**. Select **Follow name** on 102. Refine **Contractors and officers** with the full filed name, **Exact filed name**, both roles and year `2024`. Expect F1 and **F2**, an officer listing at West Example Fund. Neither the officer nor either campaign role is automatically attributable to the contractor.
+8. Reopen **My cases**. Check the F1 and 102 citations and their distinct release labels. Leave the other candidates unresolved. A second training researcher with the same grants should see neither your case title nor either private citation.
+
+**If you lose your place** use **Browse reports** and repeat step 1 or 4. This also works on the original v1.0-rc.1 build. On newer builds **Return to results** runs the previous search with the same filters. Use it once within five minutes of the search, while your session, access and the imported release are unchanged. It does not save evidence. Browser Back can reopen an expired form.
 
 ## Explore the other leads
 
-- **Committee roles**. Use the full name, statement year `2024` and title **Treasurer**. Statement 1 for committee 77 took effect June 1. Its effective date alone cannot establish tenure. There is no payment amount.
+- **Committee roles**. Use the full name, statement year `2024` and title **Treasurer**. Find committee 77, effective June 1, 2024 at 09:00, with **First source row** 2. Its effective date alone cannot establish tenure. There is no payment amount.
 - **Contributors and payees**. Try `Casey Vale LLC` with exact normalized matching in 2024. Transaction 105 records a $900 payment to the business. In **Union vendors**, search file `123456` and year `2024`. Report 81 lists the same business name and an annual total of $4,200 through June 30. Treat the business and people separately.
 - **Outside money**. Choose **Transfer leads**, June 4–19, 2024, and leave the other defaults. Committee 77 has $15,000 in qualifying gross receipts. Choose **Follow the money**. Committee 88 reported $18,000 from a Washington organization on June 11 (201). Its June 13 payment (202) and the recipient’s receipt (203) are two reports of one possible transfer. The dates cannot show whose funds paid the later vendors.
 

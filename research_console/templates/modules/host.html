@@ -72,6 +72,9 @@
   <p>{{ entry.detail }}</p>
   <p class="mh-key">{{ entry.locator }}</p>
   <p>{{ entry.version }}</p>
+  {% if entry.source == 'cfor' and ' in this release' in entry.version and 'Current version unverified.' in entry.detail %}
+  <p class="rc-quiet">The version label describes the imported release. Check for later amendments before relying on it.</p>
+  {% endif %}
   <p class="rc-quiet">{{ 'Captured' if entry.source == 'osint' else 'Report viewed' }} · {{ entry.observed }}</p>
   {% if entry.digest %}
     {% set key = entry.locator.split(' · ', 1)[0] %}
@@ -119,6 +122,13 @@
     <div data-brief-records></div>
   </details>
 {%- endmacro %}
+{% macro return_results(compact=false) -%}
+<form class="mh-line" method="post" action="{{ ui.mount }}{{ back_search.path }}#report-results">
+  {{ hidden('return_results', back_search.ticket) }}
+  <button class="rc-btn rc-ghost">{{ icon('back',16) }}Return to results</button>
+  {% if not compact %}<span class="rc-quiet">Run {{ back_search.label }} again with the same filters. Available for five minutes from the search.</span>{% endif %}
+</form>
+{%- endmacro %}
 {% macro results(batch, issue, follow=false, target='', shortcuts=none) -%}
     {% set printable = section == 'irs990' and not manual and not linked_download and not target and batch.rows %}
     <section class="rc-section" aria-label="Results">
@@ -135,7 +145,8 @@
       </header>
       {% endif %}
       <div class="rc-line">
-        <h2>{{ batch.rows|length }} {{ 'results' if batch.rows|length != 1 else 'result' }} shown</h2>
+        <h2{% if focus_results %} id="report-results" tabindex="-1"{% endif %}>{{ batch.rows|length }} {{ 'results' if batch.rows|length != 1 else 'result' }} shown</h2>
+        {% if back_search %}{{ return_results(compact=true) }}{% endif %}
         {% if batch.rows %}
       <form method="post"{% if target %} action="{{ target }}"{% endif %}>
         {% if personal or manual %}
@@ -196,6 +207,22 @@
           {% for row in batch.rows %}
             {% set item = batch.evidence[loop.index0] %}
             <tr{% if agenda_row == loop.index %} id="agenda-version-row" tabindex="-1"{% endif %}>{% if actions %}<td class="mh-actions">
+              {% if action_rows %}
+              {% set record = action_rows[loop.index0] %}
+              {% if record.get('Transaction ID') %}
+              <div class="mh-row-summary">
+                <strong dir="auto">{{ record.get('Reported name','') }}</strong>
+                <span>{{ record.get('Role','') }}{% if record.get('Amount') %} · {{ record.Amount }}{% endif %}</span>
+                <span>Transaction {{ record['Transaction ID'] }} · {{ record.get('Version in release','') }}</span>
+              </div>
+              {% elif record.get('Filing ID') %}
+              <div class="mh-row-summary">
+                <strong dir="auto">{{ record.get('Filed name','') }}</strong>
+                <span>{{ record.get('Role','') }} · {{ record.get('Compensation','') }}</span>
+                <span>Filing {{ record['Filing ID'] }} · {{ record.get('Tax year','') }}</span>
+              </div>
+              {% endif %}
+              {% endif %}
               {% if education_versions %}
               {% set version = education_versions[loop.index0] %}
               <small id="education-version-{{ loop.index }}">
@@ -365,6 +392,10 @@
 </head>
 <body class="rc-body">
 {% call frame(ui, section, title) %}
+{% set software_source = request is defined and request and request.environ.get('research_console.source_offer') %}
+{% if software_source %}
+  <a class="rc-inline" href="{{ software_source.url }}" rel="noreferrer" title="SHA-256 {{ software_source.sha256 }}">Research Console source code (ZIP)</a>
+{% endif %}
 {% if section in ui.access.modules and (spec is defined or module is defined) %}
   {# This request's installed, authorized reports only. Never reuse a result,
      selection, ticket or entered field as a navigation destination. #}
@@ -407,6 +438,7 @@
   </nav>
   {% endif %}
 {% endif %}
+{% if back_search and batch is not defined %}{{ return_results() }}{% endif %}
 {% if section == 'dashboard' %}
   {% if ui.module_cases %}
   {% call dashboard(ui, starts=starts) %}
@@ -1111,7 +1143,7 @@ Transaction IDs · {{ lead.transactions|join(', ') or 'None' }}
     {% endfor %}
   </nav>
   {% endif %}
-  <form class="mh-panel mh-line rc-section" method="post" autocomplete="off">
+  <form class="mh-panel mh-line rc-section" method="post" autocomplete="off"{% if focus_results %} action="#report-results"{% endif %}>
     {{ hidden('run',ticket('run', handoff if handoff else capture if capture else revisit if revisit else agenda if prepared and agenda else none)) }}
     {% for f in spec.fields %}
     {% if handoff and handoff.origin and f.name in ('submitter','organization') %}
@@ -1131,7 +1163,7 @@ Transaction IDs · {{ lead.transactions|join(', ') or 'None' }}
     {% set affected = invalid_fields and f.name in invalid_fields %}
     {% set focus_error = affected and f.name == invalid_fields[0] %}
     {% if focus_error %}<p id="report-correction" class="mh-warning" role="alert">{{ correction }}</p>{% endif %}
-    <label{% if manual and f.name == 'sql' %} class="mh-editor"{% endif %}>{{ f.label }}
+    <label{% if manual and f.name == 'sql' %} class="mh-editor"{% elif f.choices and f.name in ('role', 'match', 'part_role') %} class="mh-choice-field"{% endif %}>{{ f.label }}
       {% if manual and f.name == 'sql' %}
       <textarea name="sql" rows="5" maxlength="{{ f.maximum }}" required aria-describedby="hint-sql" spellcheck="false" autocapitalize="off">{{ values.get(f.name,'') }}</textarea>
       {% elif f.choices %}

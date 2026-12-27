@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
+from zipfile import ZipFile
 
 from deploy.single_host import profile, serve
 from research_console.module_bundles import EXPANDED
@@ -243,12 +244,41 @@ class SingleHost(unittest.TestCase):
         with self.assertRaises(ValueError):
             profile.render(self.cfg, self.root / "$bad")
 
+    def test_optional_source_offer_is_operator_supplied_and_release_bound(self):
+        self.assertIsNone(profile.source_offer(self.root))
+        kit = self.root / "ResearchConsole.pyz"
+        with ZipFile(kit, "x") as archive:
+            archive.writestr("runtime/SHA256SUMS", b"selected runtime")
+        url = "https://releases.example.invalid/code/Console-v1.0-rc.2.zip"
+        data = dict(url=url, sha256="0" * 64, kit_sha256=sha256(kit.read_bytes()).hexdigest())
+        path = write(self.root / "source-offer.json", profile.encode(data))
+        self.assertEqual(profile.source_offer(self.root), data)
+        pin = sha256(b"selected runtime").hexdigest()
+        self.assertEqual(profile.source_offer(self.root, manifest=pin), data)
+        with self.assertRaisesRegex(ValueError, "runtime mismatch"):
+            profile.source_offer(self.root, manifest="b" * 64)
+        for change in [dict(url=u) for u in ("http://example.org/x.zip", "javascript:bad", "file:///site.zip",
+                                             "https://me@example.org/x.zip", url + "?key=abc", url + "#pin",
+                                             url.replace("/code/", "/../"), url.replace("/code/", "/%2f/"))] + [
+                dict(sha256="bad"), dict(kit_sha256="b" * 64), dict(extra=True)]:
+            path.write_bytes(profile.encode(data | change))
+            with self.assertRaises(ValueError):
+                profile.source_offer(self.root)
+        path.write_bytes(b'{"url":"duplicate",' + profile.encode(data)[1:])
+        with self.assertRaises(ValueError):
+            profile.source_offer(self.root)
+
     def test_guard_filters_raw_paths_proxy_headers_and_nonbrowser_posts(self):
         routes = {"/cases": True, "/": False}
         origin = self.cfg["origin"]
         base = dict(REMOTE_ADDR="127.0.0.1", HTTP_HOST="console.invalid:8453", PATH_INFO="/",
                     REQUEST_URI="/", REQUEST_METHOD="GET")
         self.assertTrue(serve.accepts(base, origin, routes))
+        self.assertFalse(serve.accepts({**base, serve.SOURCE: "injected"}, origin, routes))
+        link = {"url": "https://example.invalid/source.zip"}
+        app = serve.guard(lambda env, respond: env[serve.SOURCE], origin, routes, offer=link)
+        self.assertEqual(app(base, None), link)
+        self.assertNotIn(serve.SOURCE, base)
         for fields in (dict(HTTP_USER_AGENT="client"), dict(HTTP_FORWARDED="proxy"),
                        dict(HTTP_AUTHORIZATION="credential"), dict(HTTP_X_USERMGR_ROLE="Admin"),
                        dict(REMOTE_ADDR="::1"), dict(HTTP_HOST="console.invalid"),

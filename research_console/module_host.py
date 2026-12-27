@@ -37,6 +37,7 @@ _NAMES = (("irs990", "people_lookup_v2"), ("cfor", "contributor_payee_search"),
 _FOLLOW = (*_NAMES, ("irs990", "ngo_contractors_out"), ("cfor", "transactions_search"))
 _TESTIMONY = ("legiview", "documents")
 _DESTINATIONS = (("irs990", "people_lookup_v2"), ("cfor", "contributor_payee_search"))
+_RETURNABLE = (*_DESTINATIONS, ("cfor", "transactions_search"))
 _EXTRA_IRS_FIELDS = frozenset(("state", "org_prefix", "filing_scope", "part_role",
                                "end_year", "payee_name", "type_class", "category", "min_amount",
                                "status", "min_days"))
@@ -198,8 +199,28 @@ class _Revisit:
     keys: tuple = ()
 
 
+@dataclass(frozen=True, repr=False)
+class _Search:
+    pairs: tuple[tuple[str, str], ...]
+    deadline: float
+
+
+@dataclass(frozen=True, repr=False)
+class _Return:
+    path: str
+    label: str
+    ticket: str
+    deadline: float
+
+
+@dataclass(frozen=True, repr=False)
+class _WithReturn:
+    payload: object
+    origin: _Return
+
+
 _EXPIRING = (_Testimony, _PreviewReceipt, _CaptureLink, _Agenda, _Lead, _LinkedExport, _VendorRow,
-             _Specialist, _Filters, _Revisit)
+             _Specialist, _Filters, _Revisit, _Search)
 
 
 class _Forms:
@@ -595,7 +616,7 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
                         forms.issue("inspect_lead", _Lead(i, batch.columns, row, deadline))
                         for i, row in enumerate(batch.rows, 1))
         return render_template("modules/host.html", ui=g.ui, section=section, title=title,
-                               ticket=forms.issue, **context)
+                               ticket=context.pop("ticket", forms.issue), **context)
 
     @app.get("/")
     def home():
@@ -922,6 +943,17 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
             adapter = g.available[module_id]
         g.binding = _stamp((g.access, g.pins[module_id, tool][1]))
         follow = g.ui.combined and (module_id, tool) in _FOLLOW
+        returnable = g.ui.module_cases and (module_id, tool) in _RETURNABLE
+        history = (module_id, tool) == ("cfor", "amended_transaction_chains")
+        back_search = resumed = None
+
+        def issue_report(action, payload=None):
+            # Share one opaque return ticket per result page. The criteria live
+            # only in its expiring record, never in the review or saved case.
+            if back_search and (action in ("review", "save") or (history and action == "run" and payload is None)):
+                payload = _WithReturn(payload, back_search)
+            return forms.issue(action, payload)
+
         directory_field = None
         if (adapter.module == CFOR_REPORTS and callable(getattr(adapter, "outside_snapshot", None))
                 and "outside_money" in adapter.configured):
@@ -1026,6 +1058,8 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
                     continue
                 path = "/module/" + module_id + "/" + key
                 payload = _CaptureLink(adapter.version, values["item_id"], monotonic() + 60) if personal else values
+                if back_search and key == "amended_transaction_chains":
+                    payload = _WithReturn(payload, back_search)
                 yield g.ui.mount + path, target.title, forms.issue("prepare", payload, path=path)
             if (module_id, tool) == _TESTIMONY:
                 yield from testimony_shortcuts(columns, row)
@@ -1045,6 +1079,11 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
                 yield g.ui.mount + path, label, forms.issue("prepare", payload, path=path, binding=binding)
 
         def show(**context):
+            if (returnable or history) and "batch" in context:
+                # On narrow displays, identify the record beside the actions
+                # using the same visible columns even when saving is unavailable.
+                batch = context["batch"]
+                context["action_rows"] = [dict(zip(batch.columns, row, strict=True)) for row in batch.rows]
             if directory_field and "values" in context:
                 if "finder" not in context:
                     context["finder"] = outside_host.lookup(None, finder_ticket)
@@ -1161,6 +1200,8 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
                 context["values"] = discovery_defaults(context["values"])
                 context["discovery_rules"] = discovery_rules
             return page(module_id, spec.title, spec=spec, follow=follow, shortcuts=shortcuts, personal=personal,
+                        ticket=issue_report, focus_results=returnable or (history and g.ui.module_cases),
+                        back_search=back_search if history or "reference" in context else None,
                         manual=manual, schema=schema, compatible=compatible, assisted=assisted,
                         irs_connected=irs_services is not None,
                         release=getattr(g.available[module_id], "labels", {}).get(tool), **context)
@@ -1168,6 +1209,15 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
         if request.method != "POST":
             return show(values={})
         action, data = forms.consume()
+        if isinstance(data, _WithReturn):
+            if monotonic() < data.origin.deadline:
+                back_search = data.origin
+            data = data.payload
+        if action == "return_results":
+            _fields()
+            require(returnable and isinstance(data, _Search))
+            resumed = dict(data.pairs)
+            action, data = "run", None
         if action in outside_host.ACTIONS:
             require(directory_field and isinstance(data, _Specialist) and monotonic() < data.deadline)
             verify()
@@ -1657,7 +1707,10 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
             return combined_page(data.title, data)
         if action == "run":
             names = {f.name for f in spec.fields}
-            if discovery_rules:
+            if resumed is not None:
+                require(resumed.keys() == names)
+                values = resumed
+            elif discovery_rules:
                 if "criterion" in request.form:
                     # A prior single-choice form cannot mix in checkboxes.
                     values = discovery_defaults(_fields(*(names - {"rule_match"})))
@@ -1713,6 +1766,9 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
                     require(monotonic() < agenda.deadline)
             except ValueError:
                 return rejected()
+            if returnable and data is None and batch.rows:
+                search = _Search(tuple(values.items()), monotonic() + 300)
+                back_search = _Return(request.path, spec.title, forms.issue("return_results", search), search.deadline)
             complete = None
             if can_export and batch.partial:
                 payload = (values, _stamp((batch.columns, batch.rows)))
@@ -1828,7 +1884,7 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
             _fields()
             choices = g.vault.list_cases(include_activity=True)
             return show(reference=data, cases=choices,
-                        save=forms.issue("save", (data, _stamp(choices))))
+                        save=issue_report("save", (data, _stamp(choices))))
         require(action == "save")
         if "title" in request.form:
             case_id = g.vault.create_with_reference(_fields("title")["title"], data[0])
@@ -1837,6 +1893,6 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
             choices = g.vault.list_cases(include_activity=True)
             require(_stamp(choices) == data[1] and any(c["id"] == case_id for c in choices))
             g.vault.add_reference(case_id, data[0], expected_case=g.vault.get(case_id))
-        return page(module_id, "Evidence saved", saved=g.vault.get(case_id))
+        return page(module_id, "Evidence saved", saved=g.vault.get(case_id), back_search=back_search)
 
     return app

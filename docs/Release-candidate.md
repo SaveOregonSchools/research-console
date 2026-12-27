@@ -1,6 +1,10 @@
-# Research Console v1.0-rc.1
+# Research Console v1.0-rc.2
 
 This is a development candidate for private evaluation. Publication and production cutover are separate decisions.
+
+## Changes from RC1 · December 26, 2026
+
+This build replaces the image library used for two-step enrollment with a small PNG encoder. It keeps the same QR matrix, authenticator setup data and recovery controls. It adds component credits, source references and an optional software source link. RC1 remains a separate source-only evaluation release.
 
 ## What to try
 
@@ -11,7 +15,7 @@ This is a development candidate for private evaluation. Publication and producti
 
 ## Verify the candidate
 
-The release directory pairs an offline combined installer with the matching source archive, `LICENSE`, `clean_install_lab.py`, `THIRD-PARTY.md`, `release.json` and `SHA256SUMS`. The staged installer filename is `ResearchConsole-v1.0-rc.1.pyz`. Extract `ResearchConsole-v1.0-rc.1-source.zip` in a new private directory to read the guides and inspect or rebuild the application. The source archive includes the build scripts, both platform wheel manifests and the four fictional screenshots.
+The release directory pairs an offline combined installer with the matching source archive, `LICENSE`, `clean_install_lab.py`, `THIRD-PARTY.txt`, `dependency-sources.json`, `release.json` and `SHA256SUMS`. The staged installer filename is `ResearchConsole-v1.0-rc.2.pyz`. Extract `ResearchConsole-v1.0-rc.2-source.zip` in a new private directory to read the guides and inspect or rebuild the application. The source archive includes the build scripts, both platform wheel manifests and the four fictional screenshots.
 
 Obtain the SHA-256 of `SHA256SUMS` through a trusted channel independently of the files being checked. Keep raw file bytes unchanged. Run the relevant block from the release directory before executing any installer or test script. Stop on any mismatch.
 
@@ -43,4 +47,8 @@ Use the installer digest from the verified list for the installation guide. The 
 
 Research Console includes the [GNU Affero General Public License v3](../LICENSE). Keep the exact corresponding application source available with each binary. If you modify the service, prepare the matching source and an accessible way for users to obtain it. Keep credentials, site settings, datasets and case material separate.
 
-The installer embeds the original pinned wheels, their license files and a separate icon notice from Werkzeug. The inventory records the license identifiers supplied by the wheels. Some metadata omits an expression. The `sqlcipher3` wheel carries a binding license. That text alone does not document every compiled component. Before making binaries public, confirm third-party redistribution terms, any additional notices and source requirements for the native libraries on both platforms, including SQLCipher, its cryptographic provider, Argon2, libffi and Pillow's codecs. Keep binary distribution on hold until review is complete.
+The installer retains 20 original wheels and 21 notice files, including the Werkzeug icon attribution. [Additional acknowledgements](../deploy/console_install/THIRD-PARTY.txt) cover embedded and derived software. [Dependency sources](../deploy/console_install/dependency-sources.json) identifies the 16 Python source packages, libffi, OpenSSL and the actual build recipe. Both files are also installed in the software home. Python and the operating system are provided by the operator.
+
+The sqlcipher3 source package contains the SQLite/SQLCipher amalgamation and headers. The OpenSSL recipe describes upstream build changes. The Windows CFFI source includes a historical assembly object and its source. The Linux libffi attribution relies on upstream workflow records and comparison to release sources. These records do not establish reproducible upstream native builds or a signed publisher attestation.
+
+Keep the exact application source, build instructions, notices and dependency sources available for as long as the binary is distributed. Verify the posted downloads independently. For modified network installations, follow the [source link instructions](Console-installation.md#offer-the-matching-source). Never offer the installation directory itself.

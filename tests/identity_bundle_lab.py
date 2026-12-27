@@ -21,6 +21,46 @@ sys.path.insert(0, str(ROOT))
 from deploy.console_install import bundle, bootstrap, prepare as op
 
 
+def verify_qr(run, python, home):
+    """Read the installed encoder's pixels independently, without an image library."""
+    run(python, "-IB", "-c", r"""
+import base64, importlib.util, struct, sys, zlib
+sys.path.insert(0, sys.argv[1])
+import qrcode, pyotp
+from usermgr import auth
+assert importlib.util.find_spec("PIL") is None
+for name in ("sample", "fictional.user+alias@example.invalid", "practice-" + "q" * 48):
+    secret = pyotp.random_base32()
+    uri = pyotp.TOTP(secret).provisioning_uri(name, issuer_name="Research Console")
+    qr = qrcode.QRCode()
+    qr.add_data(uri)
+    matrix = qr.get_matrix()
+    side = len(matrix) * 5
+    image = base64.b64decode(auth.enrollment_qr(name, secret), validate=True)
+    assert image[:8] == b"\x89PNG\r\n\x1a\n"
+    pos = 8
+    for kind in (b"IHDR", b"IDAT", b"IEND"):
+        size, label = struct.unpack_from(">I4s", image, pos)
+        end = pos + size + 8
+        assert kind == label and zlib.crc32(image[pos+4:end]) == struct.unpack_from(">I", image, end)[0]
+        data = image[pos+8:end]
+        if kind == b"IHDR":
+            assert struct.unpack(">IIBBBBB", data) == (side, side, 8, 0, 0, 0, 0)
+        elif kind == b"IDAT":
+            raw = zlib.decompress(data)
+            assert len(raw) == (side + 1) * side
+            for y in range(side):
+                offset = y * (side + 1)
+                assert raw[offset] == 0
+                assert all(raw[offset+x+1] == (0 if matrix[y//5][x//5] else 255) for x in range(side))
+        else:
+            assert not data
+        pos = end + 4
+    assert pos == len(image)
+""", home / "identity")
+    print("PASS three enrollment QR matrices, PNG framing and exact pixels without Pillow", flush=True)
+
+
 def verify_accounts(run, python, home, state, keys):
     """Exercise the installed setup functions without receiving activation codes."""
     def operator(script, target=state, secret=keys):
@@ -147,8 +187,9 @@ def exercise(tmp, wheels, identity_wheels):
     with ZipFile(installer) as source, ZipFile(altered, "x") as target:
         entries = source.namelist()
         assert set(bundle.IDENTITY) <= set(entries)
-        assert len([n for n in entries if n.endswith(".whl")]) == 22
-        assert len(source.read("requirements.lock").splitlines()) == 17
+        assert len([n for n in entries if n.endswith(".whl")]) == 20
+        assert len(source.read("requirements.lock").splitlines()) == 16
+        assert not any("pillow" in n.lower() for n in entries)
         assert "identity/usermgr/templates/sample.html" not in entries
         for name in entries:
             if name.endswith(".md"):
@@ -178,7 +219,8 @@ def exercise(tmp, wheels, identity_wheels):
         result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE if refused else None, cwd=tmp, env=clean, timeout=360)
         if refused:
-            assert result.returncode == 1 and result.stderr.startswith(b"Setup refused.")
+            prefix = b"Setup refused." if refused is True else refused
+            assert result.returncode == 1 and result.stderr.startswith(prefix)
         else:
             result.check_returncode()
         return result.stdout
@@ -186,8 +228,11 @@ def exercise(tmp, wheels, identity_wheels):
     home = tmp / "private"
     assert kit.encode() in run(sys.executable, "-IBS", installer, "--inspect")
     run(sys.executable, "-IBS", installer, "--home", home)
+    for name, data in bundle.supplements().items():
+        assert op.read(home / name, len(data)) == data
     python = home / ("service/Scripts/python.exe" if os.name == "nt" else "service/bin/python")
     run(python, "-IB", home / bootstrap.ACCOUNTS, "--help")
+    verify_qr(run, python, home)
     print("PASS offline environment, native dependencies, account setup CLI without starting services", flush=True)
 
     state, keys = tmp / "state", tmp / "separate-keys"
@@ -206,8 +251,17 @@ def exercise(tmp, wheels, identity_wheels):
     run(*operator, "install", *common, "--config", state / "host.json", "--output", candidate,
         "--modules", "irs990", "cfor")
     receipt = op.digest(op.read(candidate / op.RECEIPT))
+    offer = home / "source-offer.json"
+    record = dict(url="https://example.invalid/releases/fictional-source.zip", sha256="b" * 64, kit_sha256=kit)
+    offer.write_bytes(op.canonical(record | {"kit_sha256": "a" * 64}))
+    account = (python, "-IB", home / bootstrap.ACCOUNTS, "verify", "--state", state, "--keys", keys)
+    run(*account, refused=True)
+    run(*operator, "verify", *common, "--target", candidate, "--pin", receipt, refused=b"HOLD Single-host profile")
+    offer.write_bytes(op.canonical(record))
+    run(*account)
     for action in ("verify", "check"):
         run(*operator, action, *common, "--target", candidate, "--pin", receipt)
+    print("PASS account and report preflight reject stale offers and accept matching software", flush=True)
     site = tmp / "site"
     for action in ("render", "stage-key"):
         run(python, "-IBS", home / "deploy/single_host/profile.py", action, candidate / "profile.json", site)

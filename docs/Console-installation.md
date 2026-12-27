@@ -141,7 +141,7 @@ For damaged or missing storage, follow [closed backup recovery](Upgrade-and-reco
 
 ## Rebuild and verify the installer
 
-Use a reviewed checkout and unmodified wheels for **both platforms**. Put the ten shared wheels listed in [wheels.sha256](../deploy/console_install/wheels.sha256) in one directory and the twelve additional account wheels listed in [identity.sha256](../deploy/console_install/identity.sha256) in another. The manifests identify exact filenames and expected digests. Wheels are obtained separately. Supply absolute paths and an unused output ending in `.pyz`.
+Use a reviewed checkout and unmodified wheels for **both platforms**. Put the ten shared wheels listed in [wheels.sha256](../deploy/console_install/wheels.sha256) in one directory and the ten additional account wheels listed in [identity.sha256](../deploy/console_install/identity.sha256) in another. The manifests identify exact filenames and expected digests. Wheels are obtained separately. Supply absolute paths and an unused output ending in `.pyz`.
 
 ```sh
 python3.14 -IBS deploy/console_install/bundle.py --wheels "$wheels" --identity-wheels "$identityWheels" --output "$output"
@@ -150,4 +150,22 @@ python3.14 -IBS deploy/console_install/bundle.py --verify --wheels "$wheels" --i
 
 Verification rebuilds and compares the complete installer byte for byte. Keep source bytes, Python and compression library versions stable. The bundle includes the code license, third-party notices and platform-specific wheel hashes. Omitting `--identity-wheels` from both commands deliberately builds the report-only variant.
 
+Record the build environment along with the two digests. Use `python -IBS -c "import sys,zlib; print(sys.version, zlib.ZLIB_RUNTIME_VERSION)"` with your build interpreter. Windows and Linux may use different compression implementations even with the same Python minor version. A locally rebuilt installer and its compressed inner kit can each have a different digest. Always verify a downloaded artifact against the trusted digest for that exact build. Stop on a mismatch. For a separate local build, verify it again with the original build environment and retain its own installer and kit receipts.
+
 For a separate disposable check, run `python3.14 -IBS tests/identity_bundle_lab.py --wheels "$wheels" --identity-wheels "$identityWheels" --parent "$privateParent"` using an existing private parent. This builds and installs into temporary storage and checks the fictional publications. The [sign-in rehearsal](Identity-signin-lab.md) additionally runs temporary loopback services and verifies activation, account permissions, a saved case, restart and revocation. Both checks run from the source checkout.
+
+## Offer the matching source
+
+When sharing the installer, make the corresponding source and build instructions available alongside it. Keep the original notices and all needed dependency sources available. For a modified network service, offer all users the source for that exact version. Build a clean archive from reviewed source, including your modifications and their dates. Exclude keys, profiles, datasets, authentication state, cases and internal Git history. Never expose the software home, workspace or an archive of a running installation.
+
+To display **Research Console source code (ZIP)** on sign-in and report pages, place an operator-controlled U.S. ASCII file named `source-offer.json` beside `ResearchConsole.pyz` in the new software home before starting the workers. The file is optional for an unmodified evaluation. It is public information. Keep the same ownership and write restrictions as the installer.
+
+~~~json
+{"url":"https://releases.example.invalid/download/ResearchConsole-v1.0-rc.2-source.zip","sha256":"REPLACE_WITH_SOURCE_ZIP_SHA256","kit_sha256":"REPLACE_WITH_INNER_REPORT_KIT_SHA256"}
+~~~
+
+Use a direct HTTPS ZIP URL on a trusted download host with a lower-case DNS name, no credentials, explicit port, query, fragment or percent escapes. Use letters, digits, underscores, hyphens and dots in path segments. Use the two corresponding lowercase 64-digit digests from the verified release records. The kit digest is for the inner report kit, distinct from the installer. A malformed descriptor or mismatched kit stops startup. Check it on a staged installation first.
+
+Run the account verification and host check before startup. The report launcher also checks that the selected runtime manifest matches its local kit. With separate account and report versions, keep the matching source offer in each software home. Use the matching report launcher on upgrade and rollback, even when the candidate is in another directory.
+
+The service never fetches this URL. Verify the downloaded ZIP against the stated source hash yourself, from a client without a session. Confirm access from the sign-in page and the dashboard. Repeat when the software changes, including after rollback. The link alone cannot verify that a remote archive matches a modified installation.
