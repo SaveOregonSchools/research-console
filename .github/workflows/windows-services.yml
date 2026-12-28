@@ -1,0 +1,29 @@
+name: RC6 isolated Windows service rehearsal
+
+"on":
+  push:
+    branches:
+      - verify-rc6-windows-services
+
+permissions:
+  contents: read
+
+jobs:
+  rehearsal:
+    if: github.repository == 'SaveOregonSchools/research-console' && github.event.repository.private == false
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/rc6-windows
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+          architecture: x64
+      - name: Check two disposable services and HTTPS using the published installer
+        shell: pwsh
+        env:
+          HOSTED_RUNNER: ${{ runner.environment }}
+        run: ./.github/rc6-windows/runner.ps1
