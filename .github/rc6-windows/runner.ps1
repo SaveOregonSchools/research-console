@@ -32,6 +32,44 @@ function Assert-TestRoot {
         (Get-Item -LiteralPath $root).LinkType) { throw 'Unexpected test root' }
 }
 
+function New-TestIssuer {
+    Assert-TestRoot
+    $ca = [Security.Cryptography.RSA]::Create(2048)
+    $key = [Security.Cryptography.RSA]::Create(2048)
+    $issuer = $leaf = $null
+    try {
+        $now = [DateTimeOffset]::UtcNow
+        $hash = [Security.Cryptography.HashAlgorithmName]::SHA256
+        $padding = [Security.Cryptography.RSASignaturePadding]::Pkcs1
+        $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=Ephemeral CI issuer',$ca,$hash,$padding)
+        $ski = [Security.Cryptography.X509Certificates.X509SubjectKeyIdentifierExtension]::new($request.PublicKey,$false)
+        $request.CertificateExtensions.Add($ski)
+        $request.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($true,$true,0,$true))
+        $request.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509KeyUsageExtension]::new('KeyCertSign,CrlSign',$true))
+        $issuer = $request.CreateSelfSigned($now.AddMinutes(-5),$now.AddHours(2))
+        $req = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=console.invalid',$key,$hash,$padding)
+        $san = [Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder]::new()
+        $san.AddDnsName('console.invalid')
+        $req.CertificateExtensions.Add($san.Build())
+        $req.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($false,$false,0,$true))
+        $req.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509KeyUsageExtension]::new('DigitalSignature,KeyEncipherment',$true))
+        $oids = [Security.Cryptography.OidCollection]::new()
+        [void]$oids.Add([Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.1'))
+        $req.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]::new($oids,$false))
+        $req.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509SubjectKeyIdentifierExtension]::new($req.PublicKey,$false))
+        $req.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509AuthorityKeyIdentifierExtension]::CreateFromSubjectKeyIdentifier($ski))
+        $leaf = $req.Create($issuer,$now.AddMinutes(-1),$now.AddHours(1),[byte[]]@(2))
+        [IO.File]::WriteAllText("$root\ca.crt",$issuer.ExportCertificatePem(),[Text.Encoding]::ASCII)
+        [IO.File]::WriteAllText("$root\tls.crt",$leaf.ExportCertificatePem(),[Text.Encoding]::ASCII)
+        [IO.File]::WriteAllText("$root\private\tls.key",$key.ExportPkcs8PrivateKeyPem(),[Text.Encoding]::ASCII)
+    } finally {
+        if ($null -ne $leaf) { $leaf.Dispose() }
+        if ($null -ne $issuer) { $issuer.Dispose() }
+        $key.Dispose()
+        $ca.Dispose()
+    }
+}
+
 function Set-TestDirectory([string]$Folder, [string[]]$Identities, [string]$Access = 'ReadAndExecute') {
     Assert-TestRoot
     if (($Folder -ne $root -and -not $Folder.StartsWith($root+'\')) -or
@@ -170,6 +208,7 @@ try {
     Invoke-WebRequest -Uri 'https://github.com/SaveOregonSchools/research-console/releases/download/v1.0-rc.6/ResearchConsole-v1.0-rc.6.pyz' -OutFile "$root\private\release.pyz" -TimeoutSec 120
     & $python -IBS "$root\fixture.py" prepare
     if ($LASTEXITCODE) { throw 'Offline guest setup failed' }
+    New-TestIssuer
     if (Get-ChildItem -LiteralPath $root -Recurse -Force -Attributes ReparsePoint) { throw 'Unexpected redirected path' }
     New-Item -ItemType File -Path "$root\Reports\cases\fixture" | Out-Null
 

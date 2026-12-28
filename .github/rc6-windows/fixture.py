@@ -75,22 +75,6 @@ def prepare():
                 "--config", REPORTS / "host.json", "--modules", "irs990", "cfor")
     print("PASS isolated account setup and fictional publications", flush=True)
 
-    openssl = Path("C:/Program Files/Git/mingw64/bin/openssl.exe")
-    assert openssl.is_file() and openssl.resolve(strict=True) == openssl
-    (SECRET / "req.cnf").write_text("[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=Test\n", encoding="ascii")
-    (SECRET / "leaf.cnf").write_text(
-        "[server]\nsubjectAltName=DNS:console.invalid\nbasicConstraints=critical,CA:FALSE\n"
-        "extendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
-        "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n", encoding="ascii")
-    new = (openssl, "req", "-newkey", "rsa:2048", "-nodes", "-batch", "-config", "req.cnf")
-    private_run(*new, "-x509", "-subj", "/CN=Ephemeral CI issuer", "-days", "1", "-out", ROOT / "ca.crt",
-                "-keyout", "ca.key", "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
-                "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-addext", "subjectKeyIdentifier=hash")
-    private_run(*new, "-subj", "/CN=" + HOST, "-keyout", "tls.key", "-out", "tls.csr")
-    private_run(openssl, "x509", "-req", "-in", "tls.csr", "-CA", ROOT / "ca.crt", "-CAkey", "ca.key",
-                "-extfile", "leaf.cnf", "-extensions", "server", "-days", "1", "-set_serial", "2",
-                "-out", ROOT / "tls.crt")
-
 
 REQUEST = b"GET /check HTTP/1.1\r\nHost: console.invalid\r\nConnection: close\r\n\r\n"
 
@@ -135,7 +119,7 @@ def probe(role):
     for path in allowed:
         path.open("rb").close()
     mark.write_text("file-deny", encoding="ascii")
-    for path in denied + [SECRET / "tls.key", SECRET / "ca.key", STATE / "client/proxy.key"]:
+    for path in denied + [SECRET / "tls.key", STATE / "client/proxy.key"]:
         try:
             path.open("rb").close()
         except PermissionError:
