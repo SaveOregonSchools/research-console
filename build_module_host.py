@@ -35,7 +35,7 @@ RUNTIME = """
     campaign_status.py campaign_preparation.py templates/modules/campaign_status.html
     filing_status.py templates/modules/filing_status.html templates/modules/publication_review.html
     capture_review.py templates/modules/capture_compare.html templates/modules/capture_plan.html
-    retained.py module_osint.py module_osint_store.py owner_capture.py
+    retained.py module_osint.py module_osint_store.py module_archives.py owner_capture.py
     case_reference.py finance_cases.py finance_edge.py finance_report.py finance_wire.py
     cfor_matching.py finance_cfor.py finance_compare.py finance_history.py finance_irs.py
     finance_olms.py records.py reference_links.py version_index.py

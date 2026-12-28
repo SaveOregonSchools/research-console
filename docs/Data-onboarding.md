@@ -68,6 +68,10 @@ Supply a protected **published directory** with `.osint-release`, `users` and `o
 
 For an authorized offline collection export, use the separate `prepare_osint.py` utility in the trusted source checkout. Its source must already have verified account UUID mappings in `owners.sqlite`, the corresponding `users/<uuid>/.owner` markers and closed `osint_cache.db` files. The private `.osint-offline` roster starts with `rc-osint-offline-v1:captures-01` followed by one line per selected account containing the canonical UUID, a space and the independently verified lowercase SHA-256 of its closed cache. Keep the roster and inputs private. Use a new destination under a protected parent.
 
+The cache includes eligible Web Page Inspector findings alongside X and YouTube records. To include **Saved web archives** for an owner, add a closed copy of that owner's `job_queue.sqlite` beside their cache. Append a space and the independently verified lowercase SHA-256 of this queue as the third field on that owner's roster line. Omit the third field to skip archive jobs. Use detached copies only. No WACZ files are needed for publication.
+
+The queue checksum verifies the input to the publisher. A report's archive checksum is the one the job recorded for the whole WACZ file. Keep originals and access to the protected download service separate. The report cannot determine whether an archive is still available.
+
 ~~~sh
 python3.14 -IB prepare_osint.py --source /srv/offline/captures --destination /srv/published/captures-01 --release captures-01
 python3.14 -IBS deploy/console_install/onboarding.py osint /srv/published/captures-01 captures-01

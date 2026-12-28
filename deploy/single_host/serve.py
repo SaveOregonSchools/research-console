@@ -27,6 +27,7 @@ def _operator():
 profile = _operator()
 TRAINING = "research_console.fictional_training"
 SOURCE = "research_console.source_offer"
+DOCUMENTS = "research_console.document_connections"
 
 
 def training(config):
@@ -66,7 +67,8 @@ def training(config):
 def accepts(env, origin, routes):
     method = env.get("REQUEST_METHOD")
     path = env.get("PATH_INFO")
-    if (TRAINING in env or SOURCE in env or env.get("REMOTE_ADDR") != "127.0.0.1" or env.get("HTTP_HOST") != origin.removeprefix("https://")
+    if (TRAINING in env or SOURCE in env or DOCUMENTS in env
+            or env.get("REMOTE_ADDR") != "127.0.0.1" or env.get("HTTP_HOST") != origin.removeprefix("https://")
             or env.get("REQUEST_URI") != path or env.get("SCRIPT_NAME") or env.get("QUERY_STRING")
             or path not in routes or any(k.startswith("HTTP_") and k not in (
                 "HTTP_HOST", "HTTP_COOKIE", "HTTP_CONNECTION", "HTTP_ORIGIN", "HTTP_X_RC_PROXY") for k in env)):
@@ -80,7 +82,9 @@ def accepts(env, origin, routes):
             and env.get("HTTP_ORIGIN") in (None, origin))
 
 
-def guard(app, origin, routes, *, sample=False, offer=None):
+def guard(app, origin, routes, *, sample=False, offer=None, documents=()):
+    profile.require(type(documents) is tuple and (not documents or not sample and documents in (
+        ("filestore",), ("legiview-search",), ("filestore", "legiview-search"))), "document selection")
     # Raw URI and method checks are repeated at this boundary. The wrapped
     # module_server alone authenticates cookies, proxies, grants and workspaces.
     def serve(env, respond):
@@ -92,11 +96,13 @@ def guard(app, origin, routes, *, sample=False, offer=None):
             env = {**env, TRAINING: True}
         if offer:
             env = {**env, SOURCE: offer}
+        if documents and env["PATH_INFO"] in ("/", "/tools"):
+            env = {**env, DOCUMENTS: documents}
         return app(env, respond)
     return serve
 
 
-def application(config):
+def application(config, *, documents=()):
     """Only call in a fresh isolated interpreter. Never serve the checkout."""
     profile.require(__debug__ and sys.flags.isolated and sys.dont_write_bytecode
                     and not any(k.split(".", 1)[0] == "research_console" for k in sys.modules)
@@ -111,7 +117,8 @@ def application(config):
     from research_console import module_server
     profile.require(Path(module_server.__file__).resolve(strict=True) ==
                     runtime / "research_console/module_server.py", "unexpected module")
-    return guard(module_server.application(), values["RC_ORIGIN"], routes, sample=training(config), offer=offer)
+    return guard(module_server.application(), values["RC_ORIGIN"], routes, sample=training(config),
+                 offer=offer, documents=documents)
 
 
 def listener(app, port):
@@ -150,7 +157,9 @@ def listener(app, port):
 
 
 def main():
-    profile.require(len(sys.argv) == 2 and sys.flags.isolated and sys.dont_write_bytecode
+    selected = () if len(sys.argv) == 2 else tuple(sys.argv[3:])
+    profile.require((len(sys.argv) == 2 or sys.platform == "linux" and selected and sys.argv[2] == "--documents")
+                    and sys.flags.isolated and sys.dont_write_bytecode
                     and __debug__ and (os.name != "posix" or os.geteuid() != 0), "host service context")
     os.umask(0o077)
     file = Path(sys.argv[1])
@@ -158,7 +167,7 @@ def main():
     # Do not expose private paths, cookie values or query text through
     # framework diagnostics. A supervisor can observe the exit state.
     logging.disable(logging.CRITICAL)
-    app = application(config)
+    app = application(config, documents=selected)
     server = listener(app, config["port"])
     print("Research Console listening on private IPv4 loopback", flush=True)
     try:

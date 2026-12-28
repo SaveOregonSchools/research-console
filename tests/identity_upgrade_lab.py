@@ -12,7 +12,7 @@ import json
 import os
 from pathlib import Path
 import re
-from secrets import token_hex, token_urlsafe
+from secrets import token_urlsafe
 import shutil
 import sqlite3
 import subprocess
@@ -77,42 +77,37 @@ def member(home, action):
         forms.request("/usermgr/launch/irs990", status=303, redirect=origin + lab.MOUNT + "/module/irs990")
 
 
-def publish_capture(owner):
-    """Give the synthetic account a detached data publication, without an OSINT grant."""
-    import runpy
+def publish_capture(owner, parent):
+    """Keep the prior publication format independent of both installed runtimes."""
+    import osint_store_fixture
     assert str(UUID(owner)) == owner
-    publisher = runpy.run_path(str(SCRIPT.parents[1] / "prepare_osint.py"))
-    tmp = Path.cwd()
-    with TemporaryDirectory(dir=tmp) as scratch:
-        source = Path(scratch)
-        stamp = token_hex(32)
-        index = source / "owners.sqlite"
-        index.touch(mode=0o600, exist_ok=False)
-        with closing(sqlite3.connect(index)) as db, db:
-            for table in ("owners", "enrollments"):
-                db.execute(f"CREATE TABLE {table}(user_id TEXT PRIMARY KEY NOT NULL, stamp TEXT UNIQUE NOT NULL)")
-                db.execute(f"INSERT INTO {table} VALUES (?,?)", (owner, stamp))
-        (source / "users").mkdir(mode=0o700)
-        folder = source / "users" / owner
-        folder.mkdir(mode=0o700)
-        publisher["_write"](folder / ".owner", f"{owner}:{stamp}".encode("ascii"))
-        cache = folder / "osint_cache.db"
+    # RC2 published social observations before the Inspector media field or
+    # saved archive table existed. The current publisher cannot be imported
+    # under the old runtime and would generate a newer schema anyway.
+    with TemporaryDirectory(dir=parent) as scratch:
+        cache = Path(scratch) / "observations.sqlite"
         cache.touch(mode=0o600, exist_ok=False)
         with closing(sqlite3.connect(cache)) as db, db:
-            db.executescript(publisher["_SCHEMA"])
+            db.executescript("""
+                CREATE TABLE item_matches (id INTEGER PRIMARY KEY, item_id INTEGER UNIQUE, query_run_id INTEGER);
+                CREATE TABLE query_runs (id INTEGER PRIMARY KEY, provider TEXT, plugin_key TEXT, status TEXT);
+                CREATE TABLE osint_items (
+                    id INTEGER PRIMARY KEY, platform TEXT, source_api TEXT, platform_item_id TEXT,
+                    author_id TEXT, author_handle TEXT, author_display_name TEXT, created_at TEXT,
+                    captured_at_utc TEXT, content_hash TEXT
+                );
+            """)
             db.execute("INSERT INTO item_matches VALUES (1,71,1)")
             db.execute("INSERT INTO query_runs VALUES (1,'X API','x_recent_search','ok')")
             db.execute("INSERT INTO osint_items VALUES (71,'X','GET /2/tweets/search/recent','901001','801001',"
                        "'MapleDesk','Maple & Ridge','2025-02-12T09:30:00Z','2025-03-01T13:12:04.321+00:00',?)",
                        (sha256(b"fictional capture").hexdigest(),))
-        roster = f"rc-osint-offline-v1:{CAPTURE_RELEASE}\n{owner} {sha256(cache.read_bytes()).hexdigest()}\n"
-        publisher["_write"](source / ".osint-offline", roster.encode("ascii"))
-        publisher["prepare"](source, tmp / "captures", CAPTURE_RELEASE)
+        osint_store_fixture.build(parent / "captures", {owner: cache}, CAPTURE_RELEASE)
 
 
-def check_capture(owner):
+def check_capture(owner, parent):
     from research_console import module_osint, module_osint_store
-    store = module_osint_store.Store(Path.cwd() / "captures", CAPTURE_RELEASE)
+    store = module_osint_store.Store(parent / "captures", CAPTURE_RELEASE)
     binding = store.resolve(owner, verify_file=True)
     reports = module_osint.CaptureReports(binding.database, CAPTURE_RELEASE, binding.scope)
     row, = reports.run("captures", {}).rows
@@ -167,8 +162,8 @@ def cases(candidate, action):
     expected = {"research-console", "irs990"} | ({"cfor"} if action == "first" else set())
     assert grants == dict.fromkeys(expected, "User")
     if action == "first":
-        publish_capture(owner)
-    check_capture(owner)
+        publish_capture(owner, tmp)
+    check_capture(owner, tmp)
     case_root = Path(settings["cases"])
 
     def library(uid, root=case_root):

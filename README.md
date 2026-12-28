@@ -37,6 +37,12 @@ Try the [fictional contractor investigation](docs/Sample-investigation.md) on an
 
 Availability depends on your installed modules, source coverage and account permissions. Collection jobs, specialist services and separately protected document search indexes require their own setup. The screenshots show the broader integrated interface. A fresh installation offers the configured reports and a new private case library.
 
+### Optional document search
+
+Connect the **Document library** and **Legislative documents** separately. Search one collection, inspect the source, then carry a draft query into another assigned collection. The installer keeps both off until you configure the [protected search connections](docs/Document-install.md). It ships no engine, search index, private document or site credential.
+
+See [Administration](docs/Administration.md) for collection controls and [Software checks](docs/Component-checks.md) for version and compatibility review.
+
 ## Try the offline walkthrough
 
 Use standard 64-bit CPython 3.14. From a checkout, create a virtual environment and install the pinned Python dependencies. The walkthrough uses disposable fixtures with simulated identities. It needs no source databases or running web server.
@@ -75,4 +81,4 @@ Keep private cases, credentials, captured material and licensed data outside the
 
 ## License
 
-Research Console is distributed under the [GNU Affero General Public License, version 3.0](LICENSE). Source datasets and third-party software retain their own terms.
+Research Console is distributed under the [GNU Affero General Public License, version 3.0](LICENSE). Source datasets and third-party software retain their own terms. See [Software and licenses](docs/Third-party.md) for the included Python packages, separately installed search and capture tools, and instructions for sharing a build. Keep the [additional credits](deploy/console_install/THIRD-PARTY.txt) and [dependency sources](deploy/console_install/dependency-sources.json) with the release.

@@ -1,0 +1,50 @@
+{% from "unified/icons.html" import mark, icon %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin">
+  <title>Download original · Research Console</title>
+  <link rel="stylesheet" href="{{ mount }}/static/document_search.css">
+  <script src="{{ mount }}/static/document_search.js" defer></script>
+</head>
+<body>
+  <header><nav class="wrap bar" aria-label="Research Console">
+    <a class="brand" href="{{ mount }}/">{{ mark() }}Research Console</a>
+    <span class="crumb">Documents</span>
+  </nav></header>
+  <main class="wrap">
+    <h1>Download original</h1>
+    <section class="panel guide" id="handoff">
+      <h2>{{ label }}</h2>
+      <p role="status" id="download-state">Use this link once within 30 seconds. The collection will check your access again.</p>
+      <div class="cluster">
+        <form method="post" id="deliver" action="{{ destination }}" autocomplete="off">
+          <input type="hidden" name="ticket" value="{{ ticket }}">
+          <button type="submit" class="primary">{{ icon('down', 18) }}Save file</button>
+        </form>
+        <form method="post" id="renew" action="{{ mount }}/documents" autocomplete="off">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="source" value="{{ source }}">
+          <input type="hidden" name="handle" value="{{ handle }}">
+          <input type="hidden" name="action" value="download">
+          <button type="submit">Get a new link</button>
+        </form>
+        <form method="post" id="return" action="{{ mount }}/documents" autocomplete="off">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="source" value="{{ source }}">
+          <input type="hidden" name="handle" value="{{ handle }}">
+          <input type="hidden" name="action" value="preview">
+          <button type="submit" name="page" value="{{ page }}">Return to preview</button>
+        </form>
+      </div>
+      <details>
+        <summary>New access or trouble downloading?</summary>
+        <p>If access was just added, <a id="refresh-source" href="{{ viewer_url }}" target="_blank" rel="noopener noreferrer">open the full search in a new tab</a> to refresh this collection. Come back here and choose <strong>Get a new link</strong>.</p>
+        <p>Interrupted downloads need a new link. If the preview has expired, <a href="{{ mount }}/pilot/module/{{ source }}/search">search this collection again</a>.</p>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

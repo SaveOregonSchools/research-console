@@ -21,8 +21,8 @@
 {# These reports have no matching standalone destination. #}
 {% set supplements = {
   'osint': [
-    ('Public posts & evidence', 'captures', 'Retained captures', 'Find metadata from X and YouTube captures in your workspace.', 'my saved posts comments'),
-    ('Public posts & evidence', 'capture_detail', 'Capture details', 'Check one retained item by its local ID.', 'item metadata X YouTube')
+    ('Public posts & evidence', 'captures', 'Retained captures', 'Review X and YouTube captures, Web Page Inspector findings and saved web archives.', 'my saved posts comments web pages WACZ metadata'),
+    ('Public posts & evidence', 'capture_detail', 'Capture details', 'Check one retained item by its local ID.', 'item metadata X YouTube web page inspector finding archive WACZ')
   ],
   'edscanner': [
     ('School boards', 'board_agenda', 'Board agenda', 'Review items, motions and recorded votes for a meeting.', 'district agenda action result'),
@@ -187,7 +187,7 @@
     ('irs990','olms_vendors_paid','Which vendors did a union pay?', 'Start with a union file number.'),
     ('legiview','bills','What happened to a bill?', 'Find a measure in a specific session.'),
     ('edscanner','districts','Which school district should I check?', 'Find a district by state and name.'),
-    ('osint','captures','Which posts have I captured?', 'Review saved matches without contacting providers.')
+    ('osint','captures','What have I captured?', 'Review posts, page findings and web archives without contacting providers.')
   ] %}
     {% if source in ui.access.modules and key in reports.get(source, ()) %}
       {% set choices.items = choices.items + [dict(question=question, action=hint, symbol=source, report=true,
@@ -199,8 +199,9 @@
     ('legiview-search','Where else is a bill mentioned?', 'Look for a measure in legislative documents.')
   ] %}
     {% if source in ui.access.modules %}
+      {% set integrated = 'search' in reports.get(source, ()) %}
       {% set choices.items = choices.items + [dict(question=question, action=hint, symbol=source,
-           report=false, url=ui.link(source))] %}
+           report=integrated, url=ui.base ~ '/pilot/module/' ~ source ~ '/search' if integrated else ui.link(source))] %}
     {% endif %}
   {% endfor %}
 {% endif %}
@@ -854,7 +855,7 @@
 {% set next_step = {
  'irs990':'Choose Filings by EIN, then Contractors. Check the tax year and service description before using an amount.' if 'filings_by_eins' in reports.get('irs990', ()) and 'ngo_contractors_out' in reports.get('irs990', ()) else 'Use the EIN and tax year to check the contractor list on the nonprofit’s Form 990.',
  'legiview':'Open Testimony and documents. Distinguish the submitter from any organization they represent.',
- 'osint':'Choose X or YouTube, or filter by account. The report checks your 100 newest matches and shows retained metadata.'
+ 'osint':'Choose Web Page Inspector or Saved web archives to review web evidence. For X or YouTube, you can also filter by account.'
 }.get(m.app_id) %}
 <details class="rc-walkthrough" data-guide-module="{{ m.app_id }}">
   <summary>{{ module_icon(m.icon) }}<span><small>{{ m.title }}</small><strong>{{ title }}</strong></span>{{ icon('down',18) }}</summary>

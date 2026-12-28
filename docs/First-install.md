@@ -48,6 +48,7 @@ Run the whole block for your system in a private terminal. Substitute your insta
 | --- | --- | --- |
 | **1. Training** (default) | No datasets. Type `yes` to give the first administrator **User** access to both sample modules. The default is no. | Fictional Form 990, union and Oregon campaign records for [a guided investigation](Sample-investigation.md). Only the exercise reports have sample coverage. |
 | **2. Your own data** | Select module numbers separated by spaces or commas, or enter `all`. Enter each publication's absolute path and release label. | The selected reports and a new private case library. The first administrator starts with dashboard access only. |
+| **3. Your own data and document connections** (Linux) | Check the [document backend requirements](Document-install.md) first. Select the library, legislative documents or both, then choose your reporting modules. | Adds the Console search, preview and download client for independently protected services. No collection permissions are granted automatically. |
 
 For your own data, select only modules with [prepared publications](Console-installation.md#external-settings). For example, `1,2` selects Nonprofits and unions plus Oregon campaign finance. Supply three closed SQLite files (IRS, union and campaign records), each with a release label such as `2026-10`. Legislature and Education each need one SQLite file. Open source intelligence needs an owner-separated directory with a matching `.osint-release` label. Setup does not import raw files or schedule updates.
 

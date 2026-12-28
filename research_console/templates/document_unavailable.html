@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Document unavailable · Research Console</title>
+</head>
+<body>
+  <main>
+    <h1>Document unavailable</h1>
+    {% if unavailable %}
+    <p>This search is temporarily unavailable. You can still try the full viewer from All tools.</p>
+    {% else %}
+    <p>This request could not be verified. Your session, access or the document may have changed.</p>
+    <p>If you still have access, try the full search from All tools.</p>
+    {% endif %}
+    <p><a href="{{ mount }}/documents">Start a fresh search</a> · <a href="{{ mount }}/tools">All tools</a></p>
+  </main>
+</body>
+</html>

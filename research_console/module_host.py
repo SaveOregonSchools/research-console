@@ -586,6 +586,8 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
             from .module_osint import _DETAIL_HEADERS, _METHODS
             grants = frozenset(g.available)
             batch = context.get("batch")
+            if batch and any(row[1] == "Web archive" for row in batch.rows):
+                context["archive_history_url"] = osint_review_url("jobs", manager, grants)
             if "module" in context:
                 context["collection_methods"] = tuple(
                     (osint_review_url(key, manager, grants), name) for key, name in _METHODS.items())
@@ -1721,6 +1723,8 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
                     values["criterion"] = ",".join(chosen)
             elif (module_id, tool) == _TESTIMONY and "name" not in request.form and not handoff:
                 values = dict(_fields(*(names - {"name"})), name="")
+            elif adapter.module == OSINT and tool == "captures" and "page" not in request.form:
+                values = dict(_fields(*(names - {"page"})), page="")
             elif adapter.module == EDSCANNER and tool == "districts":
                 optional = {"agency_id_nces", "agency_type", "website", "min_enrollment", "max_enrollment"}
                 missing = (names & optional) - set(request.form)
@@ -1756,6 +1760,9 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
                            if manual and f.name == "sql" else values[f.name]).isprintable() for f in spec.fields):
                 return rejected()
             try:
+                if adapter.module == OSINT and tool == "captures" and not values["page"]:
+                    # Keep pre-pagination forms and personal preview receipts compatible.
+                    del values["page"]
                 if capture:
                     require(values == {"item_id": capture.item})
                     adapter.check(capture.version)
@@ -1866,7 +1873,10 @@ def create_host(*, origin, manager, installation, registry, case_root, adapters,
         if action == "download":
             if personal or manual:
                 require(isinstance(data, _PreviewReceipt))
-                values = _fields(*(f.name for f in spec.fields))
+                names = {f.name for f in spec.fields}
+                if personal and tool == "captures" and "page" not in request.form:
+                    names.discard("page")
+                values = _fields(*names)
                 if manual:
                     require(values["mode"] == "preview" and data.version == g.pins[module_id, tool][1])
                     values = _statement(values)

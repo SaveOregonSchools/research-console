@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 
-from deploy.console_install import onboarding, prepare as op
+from deploy.console_install import documents, onboarding, prepare as op
 from deploy.single_host import profile
 
 
@@ -51,6 +51,9 @@ def _publication(key, source, *, explain=False):
 
 
 def _data(plan):
+    if "documents" in plan:
+        documents.selection(plan["documents"])
+        op.require(not plan["sample"], "Keep document connections separate from fictional training.")
     modules, sources = plan["modules"], plan["sources"]
     op.require(type(plan["sample"]) is bool and type(plan["sample_grants"]) is bool
                and type(modules) is list and modules and all(type(k) is str and k in MODULES for k in modules)
@@ -94,7 +97,8 @@ def _storage(paths, publications, installed):
 
 def validate(plan, *, installed=False):
     """Recheck the complete plan on each side of the private setup pipe."""
-    op.require(type(plan) is dict and plan.keys() == FIELDS and all(type(plan[k]) is str for k in FOLDERS),
+    op.require(type(plan) is dict and plan.keys() in (FIELDS, FIELDS | {"documents"})
+               and all(type(plan[k]) is str for k in FOLDERS),
                "Invalid first installation settings.")
     _identity(plan["host"], plan["admin"])
     _storage({k: Path(plan[k]) for k in FOLDERS}, _data(plan), installed)
@@ -132,11 +136,25 @@ def choose_data():
     print("\n1 of 3   Choose your data\n"
           "  1   Try a fictional investigation with IRS, union and Oregon campaign records\n"
           "  2   Use your own published data and select modules")
+    if documents.supported():
+        print("  3   Use published data with protected document searches (Linux)")
     mode = ask("Choose [1]").lower() or "1"
-    op.require(mode in ("1", "2"), "Enter 1 or 2.")
+    op.require(mode in ("1", "2") or mode == "3" and documents.supported(), "Enter a listed option.")
     if mode == "1":
         print("This creates a separate training site. Only the guided reports have sample coverage.")
         return dict(sample=True, modules=list(TRAINING), sources={})
+    connections = {}
+    if mode == "3":
+        print("\nChoose new isolated engines with --managed-documents in the Linux service plan,\n"
+              "or supply existing protected document backends. See docs/Managed-documents.md.\n"
+              "Document case attachments are unavailable "
+              "on this host profile.\n"
+              "  1   Document library (Filestore)\n"
+              "  2   Legislative documents (LegiView Search)")
+        value = ask("Choose 1, 2 or both").lower()
+        op.require(value in ("1", "2", "both"), "Choose one collection or both.")
+        connections["documents"] = [k for i, k in enumerate(documents.NAMES, 1)
+                                    if value in (str(i), "both")]
     print("\nUse closed publications. Import raw files separately before setup.")
     for i, (key, title) in enumerate(MODULES.items(), 1):
         needs = ", ".join(INPUTS[k] for k, m in profile.SOURCES.items() if m == key)
@@ -163,7 +181,7 @@ def choose_data():
             else:
                 sources[key] = item
                 break
-    return dict(sample=False, modules=modules, sources=sources)
+    return dict(sample=False, modules=modules, sources=sources, **connections)
 
 
 def choose_storage(data):
@@ -203,6 +221,8 @@ def review(plan):
                 print(f"    {INPUTS[key]} [{src['label']}]  {src['path']}")
     for key, name in (("home", "Software"), ("state", "State and cases"), ("keys", "Keys"), ("proxy", "Proxy files")):
         print("  " + name.ljust(16) + plan[key])
+    for key in plan.get("documents", ()):
+        print("  Document search " + documents.NAMES[key] + " (separate permission required)")
     print("  Website         https://" + plan["host"])
     print("  Administrator   " + plan["admin"])
     print("  User access     Research Console" + (", Nonprofits and unions, Oregon campaign finance"
@@ -223,6 +243,7 @@ def collect():
             try:
                 if step == 1:
                     data = choose_data()
+                    plan.pop("documents", None)
                     if plan.get("sample") != data["sample"]:
                         plan.pop("sample_grants", None)
                     plan.update(data)

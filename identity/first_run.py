@@ -28,7 +28,7 @@ def _review_account(setup, state, keys, plan, code):
 
     store, origin = setup.load(state, keys, verify=True)
     op.require(origin == "https://" + plan["host"], "Account origin changed.")
-    installed = {setup.CONSOLE, *plan["modules"]}
+    installed = {setup.CONSOLE, *plan["modules"], *plan.get("documents", ())}
     allowed = installed if plan["sample_grants"] else {setup.CONSOLE}
     with closing(store.open()) as db:
         db.execute("PRAGMA query_only=ON")
@@ -60,6 +60,8 @@ def install(plan, kit_pin):
         options = dict(sample=True, sample_grants=plan["sample_grants"])
     else:
         options = dict(modules=modules, sources=plan["sources"])
+    if "documents" in plan:
+        options["connections"] = plan["documents"]
     code = setup.init(state, keys, plan["host"], plan["admin"], **options)
     op.invoke(["-IB", HERE / "setup_console.py", "verify", "--state", state, "--keys", keys],
               "Check the new account store and private folders.")
@@ -111,6 +113,9 @@ def main():
         if result["sample"]:
             print("Fictional data SHA-256", result["sample"])
         print("Follow docs/First-install.md under Connect the site to stage the proxy key and connect HTTPS on port 443.")
+        if plan.get("documents"):
+            print("Follow docs/Document-install.md to configure each protected viewer and the document client. "
+                  "No document grants were added.")
         print("First administrator", plan["admin"].lower())
         if plan["sample_grants"]:
             print("User access includes Research Console, Nonprofits and unions, and Oregon campaign finance.")

@@ -282,7 +282,7 @@ class _PersonalCaptures:
 class OwnerReports:
     """Grant and owner checks are separate from explicitly running a report."""
     module = OSINT
-    description = "Check your retained X and YouTube metadata. No provider request or new collection runs."
+    description = "Review your saved web archives, Inspector findings, X posts and YouTube records. No provider is contacted."
     personal_reports = True
 
     def __init__(self, gate):
@@ -356,7 +356,7 @@ class _OwnerQuery:
 
 class Intelligence:
     module = OSINT
-    description = "Review your retained X and YouTube captures without contacting a provider."
+    description = "Review retained web archives, Inspector findings, X posts and YouTube records without contacting a provider."
 
     def __init__(self, source, workspace=None):
         from .module_osint import CaptureReports

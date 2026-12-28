@@ -22,12 +22,14 @@ _USER = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
 _SEARCH = r"(?:[a-zA-Z0-9_.@+-]|%(?:40|2[Bb]|20)){0,80}"
 _FORMS = (
     f"login(?:[?]app={_APP})?", "login/code", "activate", "setup(?:[?]two_step=1)?",
-    "account", "account/two-step", "apps", f"users/(?:new|{_USER})",
+    "documents", "updates", "account", "account/two-step", "apps", f"users/(?:new|{_USER})",
 )
 _READS = (
     "", *_FORMS, "account[?]saved=preferences", "signout", "administration", "connections", "health",
     f"users(?:[?]q={_SEARCH})?",
     "audit(?:[?]before=[1-9][0-9]{0,18})?", f"launch/{_APP}(?:[?]handoff=1)?",
+    "(?:documents|updates)[?]result=(?:queued|busy|unavailable|registered|invalid)",
+    "updates[?]export=(?:json|catalog)", "static/operations[.]css",
     "static/(?:logo[.]svg|workspace-v1[.]svg|style[.]css|workspace-v1[.]css)",
 )
 _WRITES = (*_FORMS, "logout", "apps/" + _APP)
@@ -144,6 +146,12 @@ location ^~ /usermgr/ {{
     if ($http_x_rc_directory_nonce != "") {{ return 403; }}
     set $rc_form "$request_method|$http_origin|$http_content_type|$http_content_length";
     if ($rc_form !~ "^(?:POST[|]https://{host.replace('.', '[.]')}[|]application/x-www-form-urlencoded[|][1-9][0-9]{{0,4}}|(?:GET|HEAD)[|](?:https://{host.replace('.', '[.]')})?[|][|]0?)$") {{ return 403; }}
+    proxy_set_header Sec-Fetch-Site $http_sec_fetch_site;
+    proxy_set_header Sec-Fetch-Dest $http_sec_fetch_dest;
+    proxy_set_header Sec-Fetch-Mode $http_sec_fetch_mode;
+    proxy_set_header Sec-Fetch-User $http_sec_fetch_user;
+    proxy_set_header Purpose $http_purpose;
+    proxy_set_header Sec-Purpose $http_sec_purpose;
 {forward}
 }}
 location / {{ return 404; }}

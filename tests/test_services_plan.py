@@ -22,6 +22,7 @@ class ServicePlan(TestCase):
         self.enterContext(patch.object(plan, "ROOT", self.home))
         self.enterContext(patch.object(plan.profile, "private_acl"))
         self.validate = self.enterContext(patch.object(plan.workers, "preflight", return_value=self.cfg))
+        self.enterContext(patch.object(plan.documents, "verify", return_value=()))
         self.pair = self.enterContext(patch.object(plan, "tls", wraps=plan.tls))
 
     def test_private_listeners_and_client_ranges_only(self):
@@ -145,10 +146,14 @@ class ServicePlan(TestCase):
             self.assertIn("Restart=on-failure", unit)
             self.assertIn("SocketBindDeny=any", unit)
             self.assertIn("-/srv/private/tls.key", unit)
+            self.assertIn(" /proc ", unit)
+            self.assertNotIn("/usr/bin/env", unit)
+            self.assertNotIn("/usr/bin/test", unit)
+            self.assertIn("os.execve(", unit)
         self.assertIn("setup_console.py verify", accounts)
         self.assertIn("ReadWritePaths=/srv/apps/site/accounts", accounts)
         self.assertIn("ReadWritePaths=/srv/apps/site/cases", reports)
-        self.assertIn("/usr/bin/test ! -r /srv/separate/keys/usermgr.key", reports)
+        self.assertIn("/srv/apps/site/accounts/users.db /srv/separate/keys/usermgr.key /srv/apps/site/cases", reports)
         self.assertIn("/srv/separate/keys /srv/apps/site/accounts", reports)
         self.assertIn("prepare.py verify", reports)
         self.assertIn("--pin " + self.args.pin, reports)

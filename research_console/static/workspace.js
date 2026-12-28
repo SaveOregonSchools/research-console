@@ -1475,7 +1475,10 @@
       if (left === right) return "Same instant";
       return "Row " + ((left < right ? first : second) + 1) + " earlier";
     }
-    status.textContent = [scope, origin, "Capture time · " + order(8)].join(" · ");
+    const archive = row => row[1] === "Web archive";
+    const archives = [a, b].filter(archive).length;
+    const timeLabel = ["Capture time", "Capture or job completion", "Job completion"][archives];
+    status.textContent = [scope, origin, timeLabel + " · " + order(8)].join(" · ");
     function pair(label, note, render, tag = "bdi") {
       const group = document.createElement("div");
       const title = document.createElement("dt");
@@ -1493,8 +1496,11 @@
     pair("Account IDs", samePlatform ? relation(6) : "Compare within one platform only", row => row[6]);
     pair("Handle and display name", "Labels only", row => row[4] + " · " + row[5]);
     pair(columns[7], order(7), row => row[7]);
-    pair(columns[8], order(8), row => row[8]);
-    pair(columns[11], sameItem && sameOrigin ? relation(11) : "Different items or sources", row => row[11], "code");
+    pair(columns[8], order(8), row => archive(row) ? "Job completed · " + row[8] : row[8]);
+    const hashNote = archives === 1 ? "File and record checksums cannot be compared"
+      : archives === 2 ? "Whole WACZ files · " + relation(11)
+      : sameItem && sameOrigin ? relation(11) : "Different items or sources";
+    pair(columns[11], hashNote, row => row[11], "code");
     pair("Local item ID", "Use in Capture details", row => row[0]);
     fields.hidden = false;
   }

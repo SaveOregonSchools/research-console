@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Software updates{% endblock %}
+{% block body %}
+<div class="ops">
+  <h1>Software updates</h1>
+  <p class="lede">Compare installed software with stable releases. Checks leave the live services, document indexes and dataset schedules unchanged.</p>
+  {% if notice %}<p class="ops-notice" role="status">{{ notice }}</p>{% endif %}
+  <div class="ops-bar">
+    <div>{% if state %}Inventory checked {{ state.observed|stamp }}{% if not fresh %} &middot; Refresh before making decisions{% endif %}
+      {% else %}Live inventory unavailable{% endif %}
+      {% if state.last_check %}<br>Last release check {{ state.last_check|stamp }}{% endif %}
+    </div>
+    {% if available %}
+    <form method="post" class="actions">{{ csrf() }}<button name="action" value="releases">Check for updates</button>
+      <button name="action" value="inventory" class="secondary">Refresh inventory</button></form>
+    {% endif %}
+  </div>
+  {% if state.operation %}<p role="status">Last operation &middot; {{ state.operation }}</p>{% endif %}
+  {% if available %}<p class="note">The separate checker requests public GitHub release metadata only. It sends no case data, account details or installed versions.</p>
+  {% else %}<p>The online checker requires a separate operations service. Use offline metadata to review releases here.</p>{% endif %}
+  {% if offline %}<p class="ops-notice">Viewing imported data for this request only. <a href="{{ url_for('operations.updates') }}">Return to saved results</a></p>{% endif %}
+  {% if available and labs and not offline %}
+  <section class="card">
+    <h2>Test an update</h2>
+    <p>Download a reviewed image, then compare it with the installed version using synthetic data. Images stay in the local cache. These controls cannot deploy software.</p>
+    {% for key, trial in labs.items() %}
+    <article>
+      <div class="ops-line"><h3>{{ 'Browsertrix Crawler' if key == 'browsertrix' else 'Elasticsearch' }} {{ trial.version }}</h3>
+        {% if trial.tested %}<span class="note">Tested {{ trial.tested|stamp }}</span>{% endif %}
+      </div>
+      {% if key == 'browsertrix' %}
+        <p>Capture a fictional page and verify scripts, redirects, rendered text, archive validation and an indexed response.</p>
+      {% else %}
+        <p>Index two fictional records with SIST2 4.2.3, check a phrase match and lock the test index. This major version still requires a migration rehearsal.</p>
+      {% endif %}
+      {% if trial.result != 'none' or not trial.blocked %}<p class="ops-notice">{{ trial_results[trial.result] }}</p>{% endif %}
+      {% if trial.blocked %}<p>{{ trial_blocks[trial.blocked] }}</p>
+      {% elif not fresh %}<p>Refresh inventory to enable testing.</p>
+      {% elif trial.action and not state.blocked %}
+        <form method="post">{{ csrf() }}
+          <input type="hidden" name="manifest" value="{{ trial.manifest }}">
+          <button class="secondary" name="action" value="{{ trial.action }}">{{ 'Run isolated test' if trial.action.startswith('test-') else 'Download for testing' }}</button>
+        </form>
+      {% endif %}
+      <details><summary>Image details and limits</summary>
+        <p>Approved Linux x86-64 image. Downloads can take several minutes and require at least 20 GiB of free disk space. Test authorization expires after seven days. No live indexes or accounts are used.</p>
+        {% if trial.staged %}<p>Download verified {{ trial.staged|stamp }}</p>{% endif %}
+        <p>Platform manifest<br><code>{{ trial.manifest }}</code></p>
+        <p>Reviewed image configuration<br><code>{{ trial.config }}</code></p>
+      </details>
+    </article>
+    {% endfor %}
+  </section>
+  {% endif %}
+  {% set states = {'current':'Up to date','available':'Update available','ahead':'Ahead of catalog','review':'Review needed','unknown':'Unknown'} %}
+  {% for group in rows|groupby('scope') %}
+    <section class="card">
+      <h2>{{ collections.get(group.grouper, 'Console and capture tools') }}</h2>
+      {% for row in group.list %}
+      <article>
+        <div class="ops-line"><h3>{{ row.label }}</h3>
+          <span class="badge {{ 'active' if row.state == 'current' else 'pending' }}">{{ states[row.state] }}</span></div>
+        <dl><div><dt>Installed</dt><dd>{{ row.installed or 'Unknown' }}</dd></div>
+          <div><dt>Stable candidate</dt><dd>{{ row.latest or 'Unknown' }}</dd></div></dl>
+        {% if row.error %}<p class="ops-notice">{{ row.error }}</p>{% endif %}
+        {% if row.warning %}<p>{{ row.warning }}</p>{% endif %}
+        <p>{{ row.compatibility }}</p>
+        <details><summary>Compatibility and testing</summary>
+          <p>{{ row.candidate }}</p><p>{{ row.action }}</p>
+          {% if row.checked_at %}<p>Release metadata checked {{ row.checked_at|stamp }}</p>{% endif %}
+          {% if row.published_at %}<p>Published {{ row.published_at|stamp }}</p>{% endif %}
+          {% if row.digest %}<p>Installed image ID<br><code>{{ row.digest }}</code></p>{% endif %}
+          <a href="{{ row.link }}" rel="noopener noreferrer" target="_blank">View upstream release information</a>
+        </details>
+      </article>
+      {% endfor %}
+    </section>
+  {% endfor %}
+  <section class="card">
+    <h2>Offline checks and reports</h2>
+    <p>Review release metadata from another installation. Imported versions are unverified and never change the installed software or its compatibility policy.</p>
+    <details{% if notice and 'offline' in notice %} open{% endif %}><summary>Load an offline catalog</summary>
+      <form method="post">{{ csrf() }}
+        <label for="catalog">Paste the catalog JSON</label>
+        <textarea rows="5" id="catalog" name="catalog" maxlength="12288" required spellcheck="false"></textarea>
+        <button class="secondary" name="action" value="offline">Compare versions</button>
+      </form>
+    </details>
+    {% if not offline %}<div class="actions">
+      <a href="{{ url_for('operations.updates',export='json') }}">Download compatibility report</a>
+      {% if state.catalog %}<a href="{{ url_for('operations.updates',export='catalog') }}">Download offline catalog</a>{% endif %}
+    </div>{% endif %}
+  </section>
+</div>
+{% endblock %}

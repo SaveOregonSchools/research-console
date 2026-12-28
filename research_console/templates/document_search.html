@@ -1,0 +1,239 @@
+{% from "unified/icons.html" import mark, icon %}
+{% set endpoint = mount ~ '/documents' %}
+{% set cases_url = mount ~ '/finance/cases' %}
+{% set active = selected in collections %}
+{% macro fields(action, source=selected, handle='') -%}
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="action" value="{{ action }}">
+  <input type="hidden" name="source" value="{{ source }}">
+  {% if handle %}<input type="hidden" name="handle" value="{{ handle }}">{% endif %}
+{%- endmacro %}
+{% macro result_page(label, start) -%}
+  <form method="post" action="{{ endpoint }}">
+    {{ fields('search') }}
+    <input type="hidden" name="q" value="{{ q }}">
+    <input type="hidden" name="year" value="{{ year }}">
+    {% if exact %}<input type="hidden" name="exact" value="1">{% endif %}
+    <button type="submit" name="offset" value="{{ start }}">{{ label }}</button>
+  </form>
+{%- endmacro %}
+{% macro document_page(label, css, enabled, target) -%}
+  <form method="post" action="{{ endpoint }}">
+    {{ fields('preview', handle=preview.handle) }}
+    <button type="submit" class="{{ css }}" name="page" value="{{ target }}" aria-label="{{ label }}"
+            {% if not enabled %}disabled{% endif %}>{{ icon('next', 16) }}</button>
+  </form>
+{%- endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="same-origin">
+  <title>Document search · Research Console</title>
+  <link rel="stylesheet" href="{{ mount }}/static/document_search.css">
+  <script src="{{ mount }}/static/document_search.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#workspace">Skip to search</a>
+  <header>
+    <nav class="wrap bar" aria-label="Research Console">
+      <a class="brand" href="{{ mount }}/" aria-label="Research Console home">{{ mark() }}Research Console</a>
+      <span class="crumb">Documents</span>
+      {% if cases is not none %}
+      <a class="private" href="{{ cases_url }}">{{ icon('cases', 18) }}Private cases</a>
+      {% endif %}
+    </nav>
+  </header>
+  <main class="wrap" id="workspace" tabindex="-1">
+    <div class="line heading-top">
+      <h1>Document search</h1>
+      {% if active and viewer_url and not review %}
+      <a id="full-viewer" href="{{ viewer_url }}" target="_blank" rel="noopener noreferrer">
+        Open full search {{ icon('arrow', 16) }}
+      </a>
+      {% endif %}
+    </div>
+    {% if active and not review %}
+    <section id="tools" class="panel" aria-label="Find documents">
+      <div id="collections" role="group" aria-label="Choose one collection">
+        {% for key, label in collections.items() %}
+        <form method="post" action="{{ endpoint }}">
+          {{ fields('switch', key) }}
+          <button type="submit" aria-pressed="{{ 'true' if selected == key else 'false' }}"
+                  {% if selected == key %}disabled{% endif %}>{{ icon(key, 19) }}{{ label }}</button>
+        </form>
+        {% endfor %}
+      </div>
+      <form id="search" method="post" action="{{ endpoint }}" role="search" autocomplete="off">
+        {{ fields('search') }}
+        <div class="query">
+          <label class="input">
+            {{ icon('search', 20) }}
+            <input type="search" id="words" name="q" value="{{ q }}" required maxlength="120"
+                   aria-label="Words or phrase" aria-describedby="hint" spellcheck="false" autocapitalize="off"
+                   placeholder="Enter a name, phrase or document title">
+          </label>
+          <button class="primary" type="submit">Search</button>
+        </div>
+        <div class="line options">
+          <p id="hint">Search only <strong>{{ collections[selected] }}</strong>.</p>
+          <div class="line">
+            <label><input type="checkbox" id="phrase" name="exact" value="1" {% if exact %}checked{% endif %}>Exact phrase</label>
+            <label>File modified
+              <input id="year" name="year" type="number" inputmode="numeric" placeholder="Year"
+                     aria-label="File modification year" min="1970" max="2100" value="{{ year }}">
+            </label>
+            <button type="submit" form="clear" class="link">Clear</button>
+          </div>
+        </div>
+      </form>
+      <form id="clear" method="post" action="{{ endpoint }}">{{ fields('switch') }}</form>
+    </section>
+    {% endif %}
+    {% if message or saved or not active %}
+    <p id="notice" role="status" tabindex="-1">
+      {% if message %}{{ message }}{% elif saved %}Citation saved to your private case.
+      {% else %}No document collection is available. Return to the dashboard to check your access.{% endif %}
+    </p>
+    {% endif %}
+    {% if active and review %}
+    <section class="panel" id="review" aria-labelledby="review-title">
+      <div class="badge">{{ icon('cases', 18) }}Private case · {{ review.case_title }}</div>
+      <h2 id="review-title" tabindex="-1">Review citation</h2>
+      <dl>
+        <dt>Collection</dt><dd>{{ collections[selected] }}</dd>
+        <dt>Document</dt><dd><bdi>{{ review.title }}</bdi></dd>
+        <dt>File ID</dt><dd><code>{{ review.document }}</code></dd>
+        <dt>Reference</dt><dd><bdi>{{ review.locator }}</bdi></dd>
+        <dt>Checked</dt><dd>{{ review.observed }}</dd>
+        <dt>File SHA-256</dt><dd><code>{{ review.digest }}</code></dd>
+      </dl>
+      <p>Confirm within 60 seconds to save the complete file reference. Your search, the document and its extracted text stay out of the case.</p>
+      <div class="cluster">
+        <form method="post" action="{{ endpoint }}">
+          {{ fields('confirm', handle=review.handle) }}
+          <button type="submit" class="primary save">Save citation</button>
+        </form>
+        <form method="post" action="{{ endpoint }}">
+          {{ fields('cancel', handle=review.handle) }}
+          <button type="submit" class="cancel">Cancel</button>
+        </form>
+      </div>
+    </section>
+    {% elif active and (results is not none or preview) %}
+    <section id="results" aria-labelledby="count">
+      <div class="line heading">
+        <h2 id="count" tabindex="-1">
+          {% if results and results|length == 1 and not offset and not more %}1 result
+          {% elif results %}Results {{ offset + 1 }}–{{ offset + results|length }}
+          {% elif preview %}Preview
+          {% else %}No matches{% endif %} · {{ collections[selected] }}
+        </h2>
+        {% if q %}
+        {% for key, label in collections.items() if key != selected %}
+        <form method="post" action="{{ endpoint }}">
+          {{ fields('transfer', key) }}
+          <input type="hidden" name="q" value="{{ q }}">
+          <button type="submit" class="link" id="carry">Use these words in {{ label }} {{ icon('right', 17) }}</button>
+        </form>
+        {% endfor %}
+        {% endif %}
+      </div>
+      <div class="{{ 'split' if results else 'single' }}">
+        {% if results %}
+        <div class="panel list" id="hits" tabindex="-1">
+          {% for result in results %}
+          <form method="post" action="{{ endpoint }}">
+            {{ fields('preview', handle=result.handle) }}
+            <button type="submit" name="page" value="{{ result.page or 1 }}" class="result"
+                    aria-pressed="{{ 'true' if preview and result.handle == preview.result_handle|default('') else 'false' }}"
+                    {% if not result.available %}disabled{% endif %}>
+              {% if result.year or result.page %}
+              <span class="meta">{% if result.year %}Modified {{ result.year }}{% endif %}
+                {% if result.page %}{% if result.year %} · {% endif %}Page {{ result.page }}{% endif %}</span>
+              {% endif %}
+              <strong class="match" dir="auto">{{ result.title }}</strong>
+              {% if result.snippet %}<span class="snippet match" dir="auto">{{ result.snippet }}</span>{% endif %}
+              {% if not result.available %}
+              <span class="unavailable">Preview unavailable. Use Open full search and look up the title there.</span>
+              {% endif %}
+            </button>
+          </form>
+          {% endfor %}
+          {% if more or offset %}
+          <nav class="line paging" aria-label="Search results">
+            {% if offset %}{{ result_page('Previous results', [0, offset - 10]|max) }}{% endif %}
+            {% if more %}{{ result_page('Next results', offset + 10) }}{% endif %}
+          </nav>
+          {% endif %}
+        </div>
+        {% elif not preview %}
+        <div class="panel guide">
+          <h3>Try a shorter phrase</h3>
+          <p>Check spelling, clear the year or switch off Exact phrase. A scanned page may have no searchable text.</p>
+          {% if offset %}{{ result_page('First results', 0) }}{% endif %}
+        </div>
+        {% endif %}
+        {% if preview %}
+        <article class="panel" id="reader" aria-label="Document preview">
+          <div class="line">
+            <span class="badge">{{ icon('document', 18) }}{{ collections[selected] }}</span>
+            {% if results %}<a class="back" href="#hits">Back to results</a>{% endif %}
+          </div>
+          <h2 class="title" tabindex="-1" dir="auto">{{ preview.title }}</h2>
+          {% if preview.year %}<p class="meta">File modified {{ preview.year }}</p>{% endif %}
+          <div class="paper">
+            {% if preview.page|default(0) and preview.pages|default(0) %}
+            <div class="line">
+              <h3 class="page">Page {{ preview.page }} of {{ preview.pages }}</h3>
+              <div class="line">
+                {{ document_page('Previous page', 'prev', preview.previous, preview.page - 1) }}
+                {{ document_page('Next page', 'next', preview.next, preview.page + 1) }}
+              </div>
+            </div>
+            {% else %}<h3 class="page">Extracted text</h3>{% endif %}
+            <div class="copy match" dir="auto" tabindex="0">{{ preview.text or 'No searchable text available.' }}</div>
+          </div>
+          <p class="quality">{% if preview.truncated|default(false) %}Only an excerpt is available. {% endif %}Check the original before citing. Text extraction can miss words or change their order.</p>
+          <form class="actions" method="post" action="{{ endpoint }}">
+            {{ fields('download', handle=preview.handle) }}
+            <button type="submit" class="primary download">{{ icon('down', 18) }}Download original</button>
+          </form>
+          {% if cases is not none %}
+          <div class="citation">
+            {% if cases %}
+            <form method="post" action="{{ endpoint }}">
+              {{ fields('review', handle=preview.handle) }}
+              <label for="case">Cite in a private case</label>
+              <div class="cluster">
+                <select id="case" name="case" required autocomplete="off">
+                  <option value="">Choose a case</option>
+                  {% for case in cases %}<option value="{{ case.handle }}">{{ case.title }}</option>{% endfor %}
+                </select>
+                <button type="submit" class="cite">{{ icon('cases', 17) }}Review citation</button>
+              </div>
+            </form>
+            {% else %}<a href="{{ cases_url }}">Open private cases</a> to create a case for this document.{% endif %}
+          </div>
+          {% endif %}
+        </article>
+        {% elif results %}
+        <aside id="reader" class="panel empty">
+          {{ icon('document', 34) }}
+          <h3>Choose a document</h3>
+          <p>Select a result to preview its text and check the original.</p>
+        </aside>
+        {% endif %}
+      </div>
+    </section>
+    {% elif active and not (message or saved) %}
+    <section class="panel guide">
+      <h2>Where to start</h2>
+      <p>Try an organization, a person or a bill number. Use <strong>Exact phrase</strong> for a name in a particular order.</p>
+      <p>The year filter uses the file’s modification date. Check the original for the date of the event.</p>
+    </section>
+    {% endif %}
+  </main>
+</body>
+</html>

@@ -18,7 +18,7 @@ if __name__ == "__main__":
         raise SystemExit("Use the Research Console environment with -I -B")
     sys.path.insert(0, str(Path(__file__).resolve(strict=True).parent))
 
-from research_console import module_osint as reports, module_osint_store as store
+from research_console import module_archives as archives, module_osint as reports, module_osint_store as store
 from research_console.module_snapshot import Snapshot
 
 
@@ -28,7 +28,7 @@ CREATE TABLE query_runs (id INTEGER PRIMARY KEY, provider TEXT, plugin_key TEXT,
 CREATE TABLE osint_items (
     id INTEGER PRIMARY KEY, platform TEXT, source_api TEXT, platform_item_id TEXT,
     author_id TEXT, author_handle TEXT, author_display_name TEXT, created_at TEXT,
-    captured_at_utc TEXT, content_hash TEXT
+    captured_at_utc TEXT, content_hash TEXT, media_json TEXT
 );
 """
 
@@ -48,10 +48,10 @@ def _roster(source, release):
     store._require(heading == "rc-osint-offline-v1:" + release and entries)
     owners = {}
     for line in entries:
-        owner, digest = line.split(" ")
+        owner, *digests = line.split(" ")
         store._require(str(UUID(owner)) == owner and UUID(owner).int and owner not in owners
-                       and re.fullmatch("[a-f0-9]{64}", digest))
-        owners[owner] = digest.encode("ascii")
+                       and len(digests) in (1, 2) and all(re.fullmatch("[a-f0-9]{64}", d) for d in digests))
+        owners[owner] = tuple(d.encode("ascii") for d in digests)
     return owners
 
 
@@ -65,11 +65,21 @@ def _verified(source, owner, release, expected):
     store._require(marker == entry)
     cache = path / "osint_cache.db"
     identity = store._database(cache)
-    store._require(store._checksum(cache, identity) == expected)
-    return registry.release(), marker_id, marker, identity
+    store._require(store._checksum(cache, identity) == expected[0])
+    queue_id = None
+    if len(expected) == 2:
+        queue = path / "job_queue.sqlite"
+        queue_id = store._database(queue)
+        # A closed, checkpointed native queue can retain WAL header flags.
+        # Pin the unmodified bytes, with no sidecars. The bounded queue reader
+        # separately validates its format before opening a private memory copy.
+        store._require(queue_id[2] <= archives.jobs._MAX_COPY)
+        with store._read(queue, queue_id) as stream:
+            store._require(sha256(stream.read()).hexdigest().encode("ascii") == expected[1])
+    return registry.release(), marker_id, marker, identity, queue_id
 
 
-def _project(snapshot, target):
+def _project(snapshot, target, saved):
     """Retain eligible identifiers, safe labels and timestamps only.
 
     The local match order survives. No original run IDs, query arguments,
@@ -80,12 +90,14 @@ def _project(snapshot, target):
         selected = list(reports._read(source, None, "", ""))
     with closing(sqlite3.connect(target)) as db, db:
         db.executescript(_SCHEMA)
+        archives.publish(db, saved)
         for seq, (key, row, plugin, handle, name) in enumerate(reversed(selected), 1):
             db.execute("INSERT INTO item_matches VALUES (?,?,?)", (seq, key, seq))
             db.execute("INSERT INTO query_runs VALUES (?,?,?,'ok')", (seq, row.provider, plugin))
-            db.execute("INSERT INTO osint_items VALUES (?,?,?,?,?,?,?,?,?,?)", (
+            category = row.kind.lower().replace(" ", "_") if plugin == reports._INSPECTOR else ""
+            db.execute("INSERT INTO osint_items VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
                 key, row.platform, row.source_api, row.platform_item_id, row.author_id, handle, name,
-                row.created_at, row.captured_at_utc, row.content_hash))
+                row.created_at, row.captured_at_utc, row.content_hash, category))
     return store._checksum(target, store._database(target))
 
 
@@ -116,8 +128,10 @@ def prepare(source: Path, destination: Path, release: str):
             before = _verified(source, owner, release, expected)
             folder = users / owner
             folder.mkdir(mode=0o700)
-            snapshot = Snapshot(source / "users" / owner / "osint_cache.db", release)
-            digest = _project(snapshot, folder / "observations.sqlite")
+            directory = source / "users" / owner
+            snapshot = Snapshot(directory / "osint_cache.db", release)
+            saved = archives.read_queue(directory) if before[4] is not None else ()
+            digest = _project(snapshot, folder / "observations.sqlite", saved)
             store._require(_verified(source, owner, release, expected) == before)
             marker = before[2]
             _write(folder / ".owner", marker)

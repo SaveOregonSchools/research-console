@@ -6,6 +6,7 @@ Use this guide after **step 2** of [Connect the site](First-install.md#connect-t
 | --- | --- |
 | Try fictional data on a private test machine | Loopback plan and [supervised training workers](Worker-startup.md) |
 | Start automatically on a dedicated Linux host | [Linux services](#linux-services) with systemd and proposed nftables restrictions |
+| Connect protected document services from Linux setup option 3 | [Optional document connections](Document-install.md) with separate grants and download origins |
 | Prepare a managed HTTPS front end with your own service manager | [Custom supervisor](#custom-supervisor) |
 | Update a site with accounts or cases | [Upgrade and recovery](Upgrade-and-recovery.md) |
 

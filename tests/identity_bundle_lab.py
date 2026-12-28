@@ -174,7 +174,7 @@ def exercise(tmp, wheels, identity_wheels):
     _, original_kit = bundle.build(wheels, base)
     with ZipFile(base) as archive:
         assert len([n for n in archive.namelist() if n.endswith(".whl")]) == 10
-        assert not set(archive.namelist()) & set(bundle.IDENTITY)
+        assert not set(archive.namelist()) & set(bundle.COMBINED)
     installer = tmp / "accounts.pyz"
     pin, kit = bundle.build(wheels, installer, identity_wheels=identity_wheels)
     assert kit == original_kit
@@ -186,7 +186,7 @@ def exercise(tmp, wheels, identity_wheels):
     altered = tmp / "altered.pyz"
     with ZipFile(installer) as source, ZipFile(altered, "x") as target:
         entries = source.namelist()
-        assert set(bundle.IDENTITY) <= set(entries)
+        assert set(bundle.COMBINED) <= set(entries)
         assert len([n for n in entries if n.endswith(".whl")]) == 20
         assert len(source.read("requirements.lock").splitlines()) == 16
         assert not any("pillow" in n.lower() for n in entries)

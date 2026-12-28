@@ -48,7 +48,7 @@ def _app_ports(raw, manager_port):
 
 
 def create_app(store=None, origin=None):
-    from . import apps, auth, manage, recheck
+    from . import apps, auth, manage, operations, recheck
 
     store = store or Store.configured()
     origin = (origin or os.getenv("USERMGR_ORIGIN", "")).rstrip("/").lower()
@@ -80,7 +80,7 @@ def create_app(store=None, origin=None):
         RECHECK_HASHES=hashes,
         DEMO=False,
     )
-    for bp in (auth.bp, manage.bp, apps.bp):
+    for bp in (auth.bp, manage.bp, apps.bp, operations.bp):
         app.register_blueprint(bp)
     app.jinja_env.globals.update(rc_assigned=apps.console_assigned, rc_kind=apps.kind,
                                  rc_icon=apps.icon)
@@ -155,6 +155,20 @@ def create_app(store=None, origin=None):
                 if row["seen"] <= at - 60:
                     g.db.execute("UPDATE sessions SET seen=? WHERE digest=?", (at, g.session_id))
 
+    @app.before_request
+    def menu_signout():
+        # A navigation is never itself a logout. Only an explicit, same-origin
+        # user click may submit the protected form automatically. GET, prefetch,
+        # cross-site links and robots cannot consume sessions.
+        if (request.endpoint == "auth.confirm_signout" and request.method == "GET"
+                and g.get("user") and not request.args
+                and request.headers.get("Sec-Fetch-User") == "?1"
+                and request.headers.get("Sec-Fetch-Site") == "same-origin"
+                and request.headers.get("Sec-Fetch-Mode") == "navigate"
+                and request.headers.get("Sec-Fetch-Dest") == "document"
+                and not request.headers.get("Purpose") and not request.headers.get("Sec-Purpose")):
+            g.logout_nonce = secrets.token_urlsafe(24)
+
     @app.after_request
     def finish(response):
         cookies = {}
@@ -201,6 +215,8 @@ def create_app(store=None, origin=None):
                 "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
             }
         )
+        if g.get("logout_nonce") and response.status_code == 200:
+            response.headers["Content-Security-Policy"] += "; script-src 'nonce-" + g.logout_nonce + "'"
         return response
 
     @app.teardown_request

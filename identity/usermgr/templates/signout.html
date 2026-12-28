@@ -1,6 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Sign out{% endblock %}
 {% block body %}
+{% if g.logout_nonce %}<h1>Signing out...</h1>
+<form method="post" id="end-session" action="{{ url_for('auth.logout') }}">
+  {{ csrf() }}
+  <noscript><button>Sign out</button></noscript>
+</form>
+<script nonce="{{ g.logout_nonce }}">document.getElementById('end-session').submit()</script>
+{% else %}
 <h1>Sign out of Research Console?</h1>
 <p class="lede">This ends your session as <strong>{{ g.user.username }}</strong> across all modules in this browser.</p>
 <form class="card stack" method="post" action="{{ url_for('auth.logout') }}">
@@ -8,4 +15,5 @@
   <button>Sign out</button>
   <a href="{{ url_for('apps.home') }}">Cancel and return to {{ 'the dashboard' if config.RC_SITE_443 and rc_assigned() else 'My modules' }}</a>
 </form>
+{% endif %}
 {% endblock %}

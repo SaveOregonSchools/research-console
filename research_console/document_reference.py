@@ -22,9 +22,10 @@ _SECONDS = 10
 _PROBE_SECONDS = 3
 _IO_SECONDS = 2
 # Review a changed upstream deployment before allowing it to issue citations.
-# No site-specific document endpoints are provisioned.
-_TARGETS = {}
-
+_TARGETS = {
+    "filestore": ("/sist2-api", 8444, None, None, None, None),
+    "legiview-search": ("/legiview-search", 8445, None, None, None, None),
+}
 _HEX = re.compile(r"[a-f0-9]{32}")
 _TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 

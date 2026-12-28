@@ -32,7 +32,8 @@ The installer runs in a private pseudo-terminal. The lab chooses the training si
 1. nginx denies a second loopback client connecting from `127.0.0.2`. The approved client uses `127.0.0.1`. Anonymous case access and unsigned requests to the report worker are denied. The administrator activates the new account, signs out and signs in with a private password.
 2. The dashboard offers both fictional reports. The lab finds a Form 990 contractor, reviews filing F1 and adds a citation to a new private case. It searches the same name in Oregon campaign records, checks the amended contribution 102 against original ID 101 and adds a second citation.
 3. The lab interrupts its own report worker. The training supervisor rechecks the site and replaces both processes. The same session can still see the case.
-4. After both the supervisor and nginx restart, that same session reopens both citations. Signing out blocks case access. The installed account and sample verification command succeeds again.
+4. After both the supervisor and nginx restart, that same session reopens both citations. An ordinary request for the sign-out link leaves the session active. The lab then sends the browser headers for a menu click, checks the automatic form and its matching content security policy nonce, and submits its anti-forgery token. The signed-out session cannot access cases. This checks HTTP behavior without running JavaScript in a browser.
+5. The installed account and sample verification command succeeds again.
 
 A successful run exits with status zero after stopping the test services and removing the temporary site. On failure, keep the environment isolated and discard it after reviewing the failed step. Never copy a test key or private site into production.
 

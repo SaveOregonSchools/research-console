@@ -18,7 +18,7 @@ if __name__ == "__main__":
         raise SystemExit("Run with the installed service interpreter and -IB.")
     sys.path.insert(0, str(ROOT))
 
-from deploy.console_install import prepare as op, workers
+from deploy.console_install import documents, prepare as op, workers
 from deploy.single_host import profile
 
 
@@ -112,22 +112,33 @@ server {{
 """.encode("ascii")
 
 
-def unit(home, keys, uid, report, tls_key, kit_pin, receipt):
+def unit(home, keys, uid, report, tls_key, kit_pin, receipt, *, searches=()):
     state = home.parent / "site"
-    python = f"/usr/bin/env -i PATH=/usr/bin:/bin LANG=C.UTF-8 {home}/service/bin/python"
+    # Both services run as the same UID. Keep /proc hidden, including other
+    # processes' roots, descriptors and environments. Some distributions'
+    # env and test binaries need /proc/self/exe even for simple operations.
+    interpreter = f"{home}/service/bin/python"
+    python = (f"{interpreter} -IBS -c 'import os,sys; "
+              'os.execve(sys.argv[1],sys.argv[1:],dict(PATH="/usr/bin:/bin",LANG="C.UTF-8"))'
+              f"' {interpreter}")
     target = home / "candidate/profile.json"
     data = state / ("cases" if report else "accounts")
     private = [home.parent / "proxy", Path("/etc/research-console")]
     if report:
         private.extend((keys, state / "accounts"))
         command = f'{python} -IB {home}/deploy/single_host/serve.py {target}'
-        before = [f"/usr/bin/test ! -r {state}/accounts/users.db", f"/usr/bin/test ! -r {keys}/usermgr.key",
-                  f"/usr/bin/test -w {data}",
+        if searches:
+            command += " --documents " + " ".join(documents.selection(searches))
+        before = [f"{interpreter} -IBS -c 'import os,sys; "
+                  "sys.exit(os.access(sys.argv[1],os.R_OK) or os.access(sys.argv[2],os.R_OK) "
+                  f"or not os.access(sys.argv[3],os.W_OK))' {state}/accounts/users.db {keys}/usermgr.key {data}",
                   f"{python} -IB {home}/deploy/console_install/prepare.py verify --kit {home}/ResearchConsole.pyz "
                   f"--sha256 {op.pin(kit_pin)} --target {home}/candidate --pin {op.pin(receipt)}"]
         port = 15250
     else:
         # The account service checks the case directory itself, without reading its contents.
+        if searches:
+            private.append(keys / "documents")
         command = f'{python} -IB {home}/identity/setup_console.py serve --state {state} --keys {keys}'
         before = [command.replace("setup_console.py serve", "setup_console.py verify")]
         port = 5190
@@ -178,16 +189,26 @@ WantedBy=multi-user.target
 """.encode("ascii")
 
 
-def firewall(listen, clients, uid, proxy_uid):
+def firewall(listen, clients, uid, proxy_uid, *, document_uids=()):
     """Additive restrictions for a dedicated listener. No global flush or allow rule."""
     networks = ", ".join(clients)
+    op.require(all(type(u) is int and 0 < u < 65534 for u in document_uids)
+               and len({uid, proxy_uid, *document_uids}) == 2 + len(document_uids),
+               "Use distinct service identities.")
+    callers = ", ".join(str(u) for u in (uid, proxy_uid, *document_uids))
+    if document_uids:
+        restricted = ", ".join(str(u) for u in document_uids)
+        block = (f"add rule inet research_console local meta skuid {{ {restricted} }} ip daddr 127.0.0.1 "
+                 f"tcp dport 5190 accept\nadd rule inet research_console local meta skuid {{ {restricted} }} drop\n")
+    else:
+        block = ""
     return f"""# Review with the current ruleset. Apply as a single nft batch only on a fresh site.
 create table inet research_console
 add chain inet research_console inbound {{ type filter hook input priority -5; policy accept; }}
 add rule inet research_console inbound iifname != "lo" tcp dport {{ 5190, 15250 }} drop
 add rule inet research_console inbound ip daddr {listen} tcp dport 443 ip saddr != {{ {networks} }} drop
 add chain inet research_console local {{ type filter hook output priority -5; policy accept; }}
-add rule inet research_console local ip daddr 127.0.0.1 tcp dport 5190 meta skuid != {{ {uid}, {proxy_uid} }} drop
+{block}add rule inet research_console local ip daddr 127.0.0.1 tcp dport 5190 meta skuid != {{ {callers} }} drop
 add rule inet research_console local ip daddr 127.0.0.1 tcp dport 15250 meta skuid != {proxy_uid} drop
 """.encode("ascii")
 
@@ -216,7 +237,7 @@ WantedBy=multi-user.target
 """
 
 
-def linux_files(cfg, home, keys, listen, clients, proxy_user, tls_key, kit_pin, receipt):
+def linux_files(cfg, home, keys, listen, clients, proxy_user, tls_key, kit_pin, receipt, *, searches=(), managed=False):
     op.require(sys.platform == "linux", "Generate systemd configuration on its Linux host.")
     import pwd
     uid = os.geteuid()
@@ -231,11 +252,24 @@ def linux_files(cfg, home, keys, listen, clients, proxy_user, tls_key, kit_pin, 
                    and path.parts[1] not in ("home", "root", "run", "tmp", "dev", "proc", "sys")
                    and not path.is_relative_to(Path("/var/tmp")),
                    "Use persistent service paths outside temporary and home folders, without spaces.")
+    extras, allowed = {}, ()
+    if searches:
+        from deploy.document_readers import site_web
+        allowed = documents.identities(searches, uid, proxy_user)
+        if managed:
+            from deploy.console_install import document_plan
+            allowed.extend(document_plan.identities(searches))
+        extras = {**documents.edge_files(cfg["origin"], searches),
+                  "rc-doc-web.service": documents.web_unit(cfg["origin"], searches),
+                  "rc-doc-web.socket": site_web.socket_unit()}
     return {
+        **extras,
         "research-console-filter.service": filter_unit(),
-        "research-console-accounts.service": unit(home, keys, uid, False, tls_key, kit_pin, receipt),
-        "research-console-reports.service": unit(home, keys, uid, True, tls_key, kit_pin, receipt),
-        "restrict.nft": firewall(listen, clients, uid, proxy_uid),
+        "research-console-accounts.service": unit(home, keys, uid, False, tls_key, kit_pin, receipt,
+                                                  searches=searches),
+        "research-console-reports.service": unit(home, keys, uid, True, tls_key, kit_pin, receipt,
+                                                 searches=searches),
+        "restrict.nft": firewall(listen, clients, uid, proxy_uid, document_uids=allowed),
     }
 
 
@@ -245,6 +279,10 @@ def configure(args):
     parent = ROOT.parent
     state, proxy = parent / "site", parent / "proxy"
     keys = args.keys or parent / "keys"
+    searches = documents.verify(state, keys)
+    managed = getattr(args, "managed_documents", False)
+    op.require(not managed or searches, "Choose document collections in guided installation first.")
+    op.require(not searches or args.proxy_user is not None, "Document connections require Linux system services.")
     cert, key, output = args.certificate, args.private_key, args.output
     host = cfg["manager"].removeprefix("https://")
     op.require(not re.fullmatch(r"[0-9.]+", host), "Use a DNS hostname with a matching TLS certificate.")
@@ -260,7 +298,8 @@ def configure(args):
     files = {}
     if args.proxy_user is not None:
         op.require(args.edge_root is None, "Linux system services use a fixed protected nginx directory.")
-        files.update(linux_files(cfg, ROOT, keys, listen, clients, args.proxy_user, key, args.sha256, args.pin))
+        files.update(linux_files(cfg, ROOT, keys, listen, clients, args.proxy_user, key, args.sha256, args.pin,
+                                 searches=searches, managed=managed))
         edge = Path("/etc/research-console")
     else:
         edge = args.edge_root
@@ -281,14 +320,32 @@ def configure(args):
         "Keep other services and both document searches on their separately protected origins.\n"
         "No network rules have been installed. Check existing restrictions and local callers.\n"
     ).encode("ascii")
+    if searches:
+        runtime = documents.runtime(ROOT)
+        files["nginx.conf"] += b'include "/etc/research-console/documents.conf";\n'
+        files["network.txt"] += (
+            "Protected document client on 443. Each viewer retains its own TLS server.\n"
+            + "".join(f"{key} on TCP {documents.PORTS[key]} includes {key}-download.conf only.\n"
+                      for key in searches)
+            + "Review docs/Document-install.md. Never forward credentials between viewers.\n"
+        ).encode("ascii")
+        if managed:
+            from deploy.console_install import document_plan
+            document_plan.augment(files, searches, cfg["origin"], listen, clients, runtime, ROOT)
+        files["document-runtime.sha256"] = "".join(
+            f"{op.digest(data)}  {name}\n" for name, data in sorted(runtime.items())).encode("ascii")
+        if managed:
+            files["managed.sha256"] = document_plan.manifest(files, searches)
     output.mkdir(mode=0o700)
     profile.plain(output, folder=True, private=True)
     profile.private_acl([output])
     for name, body in files.items():
         profile.write_new(output / name, body)
+    if searches:
+        documents.write_runtime(output / "document-runtime", runtime)
     op.sync(output)
     op.sync(output.parent)
-    return sorted(files)
+    return sorted([*files, *(("document-runtime",) if searches else ())])
 
 
 def main(argv=None):
@@ -299,6 +356,8 @@ def main(argv=None):
     for key in ("certificate", "private-key", "output"):
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--keys", type=Path)
+    parser.add_argument("--managed-documents", action="store_true",
+                        help="prepare isolated engines, readers and viewers for a fresh Linux service installation")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--edge-root", type=Path, help="final, separate protected directory for a managed proxy")
     mode.add_argument("--proxy-user", help="Linux systemd and nftables plan for the dedicated nginx worker user")
@@ -306,6 +365,8 @@ def main(argv=None):
     try:
         files = configure(args)
         print("Prepared for review:", ", ".join(files))
+        if args.managed_documents:
+            print("Managed document plan SHA-256", op.digest(op.read(args.output / "managed.sha256", 65536)))
         print("No credentials copied or system settings changed. Follow docs/Service-setup.md.")
         return 0
     except op.Refused as exc:

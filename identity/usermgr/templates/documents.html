@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Document collections{% endblock %}
+{% block body %}
+<div class="ops">
+  <h1>Document collections</h1>
+  <p class="lede">Each collection has a separate index and access list. Account administration alone gives no access to documents.</p>
+  {% if notice %}<p class="ops-notice" role="status">{{ notice }}</p>{% endif %}
+  <div class="ops-bar">
+    <div>{% if state %}Checked {{ state.observed|stamp }}{% if not fresh %} &middot; Status may be out of date{% endif %}
+    {% elif available %}Waiting for the first status check{% else %}Live status requires a configured operations service.{% endif %}</div>
+    {% if available %}<form method="post">{{ csrf() }}<button class="secondary" name="action" value="inventory">Refresh status</button></form>{% endif %}
+  </div>
+  {% if state and state.operation %}<p role="status">Last operation &middot; {{ state.operation }}</p>{% endif %}
+  <div class="ops-grid">
+  {% for item in collections %}
+    {% set row = item.status %}
+    <section class="card">
+      <div class="ops-line"><h2>{{ item.label }}</h2><span class="badge {{ 'active' if item.registration.status == 'active' else 'pending' }}">{{ item.registration.status|default('Not registered')|capitalize }}</span></div>
+      <p>{{ 'Filestore' if item.key == 'filestore' else 'LegiView Search' }}</p>
+      {% if item.registration %}
+      <dl>
+        <div><dt>Assigned accounts</dt><dd>{{ item.registration.members }}</dd></div>
+        <div><dt>Your access</dt><dd>{{ item.registration.role or 'Unassigned' }}</dd></div>
+        <div><dt>Published files</dt><dd>{{ '{:,}'.format(row.count) if row.count is number else 'Unknown' }}</dd></div>
+        <div><dt>Search status</dt><dd>{{ 'Available' if row.ready else 'Check required' if row else 'Unknown' }}</dd></div>
+        <div><dt>Last published scan</dt><dd>{{ row.ended|stamp if row.ended else 'Unknown' }}</dd></div>
+        <div><dt>Indexing</dt><dd>{{ row.indexing or 'Unknown' }}</dd></div>
+        <div><dt>Prior copy</dt><dd>{{ 'Retained' if row.previous else 'Unverified' }}</dd></div>
+      </dl>
+      {% if item.may_publish %}
+      <form method="post">{{ csrf() }}<input type="hidden" name="source" value="{{ item.key }}">
+        <p>A completed index is waiting. Publishing can briefly interrupt this collection.</p>
+        <button name="action" value="publish">Publish completed index</button>
+      </form>
+      {% elif row.pending %}<p>Publication pending. The publisher checks for a safe window. Manual publication requires a fresh check and Admin access to this collection.</p>{% endif %}
+      <div class="actions">
+        {% if item.registration.status == 'active' and item.registration.role %}<a class="button secondary" href="{{ url_for('apps.launch', app_id=item.key) }}">Open full search</a>{% endif %}
+        <a href="{{ url_for('manage.users') }}">Manage access</a>
+      </div>
+      {% elif item.configured %}
+      <p>Submit the configured route for approval. Registration grants no access.</p>
+      <form method="post">{{ csrf() }}<input type="hidden" name="source" value="{{ item.key }}"><button name="action" value="register">Register {{ item.label }}</button></form>
+      {% else %}<p>Configure a separate protected viewer, origin and reader before registering this collection.</p>{% endif %}
+    </section>
+  {% endfor %}
+  </div>
+  <section class="card">
+    <h2>Publication and recovery</h2>
+    <dl>
+      <div><dt>Automatic publication</dt><dd>{{ state.publisher or 'Unknown' }}</dd></div>
+      <div><dt>Latest successful backup</dt><dd>{{ state.backup|stamp if state.backup else 'Unknown' }}</dd></div>
+    </dl>
+    <p>Refresh status reads the indexing jobs. Publishing selects a completed index for one collection. Start a new scan in the indexing service.</p>
+    <details><summary>Recover a collection</summary><p>Ask the server operator to verify the last successful backup and retained index. Restore the affected collection in isolation, check its permissions and compare a known document before reopening access. A retained copy alone does not prove recovery.</p></details>
+    <p><a href="{{ url_for('apps.registry') }}">Review registrations in Module registry</a></p>
+  </section>
+</div>
+{% endblock %}

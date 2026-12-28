@@ -1,21 +1,23 @@
-# Research Console v1.0-rc.2
+# Research Console v1.0-rc.3
 
 This is a development candidate for private evaluation. Publication and production cutover are separate decisions.
 
-## Changes from RC1 · December 26, 2026
+## Changes from RC2
 
-This build replaces the image library used for two-step enrollment with a small PNG encoder. It keeps the same QR matrix, authenticator setup data and recovery controls. It adds component credits, source references and an optional software source link. RC1 remains a separate source-only evaluation release.
+This candidate adds optional document search connections, [administration tools](Administration.md), [component checks](Component-checks.md) and a single-click sign-out action. The document library and legislative documents keep separate permissions. A fresh installation leaves both connections off. The report-only build still requires its own authentication.
 
 ## What to try
 
 - Follow the [first installation guide](First-install.md) in a private terminal. Choose the [fictional investigation](Sample-investigation.md) to try nonprofit, union and Oregon campaign reports. Follow a contractor into contributions and payments and reopen the saved citations after a restart.
 - For your own data, [prepare and check publications](Data-onboarding.md) for the selected modules. The five modules cover nonprofits and unions, Oregon campaign finance, the legislature, education and open source intelligence. The package does not include real data or raw data importers.
 - Review [service configuration](Service-setup.md) before connecting clients. Use the [foreground supervisor](Worker-startup.md) only for isolated, loopback-only fictional training. For a real site restrict each process separately. Keep document searches on their independent protected origins.
+- For an existing search deployment follow [Document installation](Document-install.md). Verify access and revocation separately with the library, legislative documents and both together. Keep the original viewers available. You supply the engines, indexes and protected services.
+- Check software versions and compatibility before considering any upgrade. A successful version lookup does not approve an upgrade. Use a separate test environment and retain the previous deployment until recovery has been verified.
 - For an existing installation follow [upgrade and recovery](Upgrade-and-recovery.md). Rehearse restoration of accounts, permissions, cases and matching publications before changing any service. Never use first installation to replace an existing site.
 
 ## Verify the candidate
 
-The release directory pairs an offline combined installer with the matching source archive, `LICENSE`, `clean_install_lab.py`, `THIRD-PARTY.txt`, `dependency-sources.json`, `release.json` and `SHA256SUMS`. The staged installer filename is `ResearchConsole-v1.0-rc.2.pyz`. Extract `ResearchConsole-v1.0-rc.2-source.zip` in a new private directory to read the guides and inspect or rebuild the application. The source archive includes the build scripts, both platform wheel manifests and the four fictional screenshots.
+The release directory pairs an offline combined installer with the matching source archive, `LICENSE`, `clean_install_lab.py`, `THIRD-PARTY.txt`, `dependency-sources.json`, `release.json` and `SHA256SUMS`. The staged installer filename is `ResearchConsole-v1.0-rc.3.pyz`. Extract `ResearchConsole-v1.0-rc.3-source.zip` in a new private directory to read the guides and inspect or rebuild the application. The source archive includes the build scripts, both platform wheel manifests and the four fictional screenshots.
 
 Obtain the SHA-256 of `SHA256SUMS` through a trusted channel independently of the files being checked. Keep raw file bytes unchanged. Run the relevant block from the release directory before executing any installer or test script. Stop on any mismatch.
 

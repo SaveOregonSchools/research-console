@@ -18,7 +18,7 @@ if __name__ == "__main__":
         raise SystemExit("Use the installed CPython 3.14 environment with -IB.")
     sys.path[:0] = [str(HERE), str(ROOT)]
 
-from deploy.console_install import prepare
+from deploy.console_install import documents, prepare
 from deploy.single_host import profile
 from usermgr import _app_ports
 from usermgr.__main__ import change, check
@@ -47,7 +47,7 @@ def roots(state, keys, *, fresh=False):
 
 
 def init(state, keys, host, admin, *, modules=(), sample=False, port=15250,
-         sources=None, sample_grants=False):
+         sources=None, sample_grants=False, connections=None):
     """Only new roots. Never infer an installation from environment variables."""
     name = username(admin)
     roots(state, keys, fresh=True)
@@ -67,7 +67,10 @@ def init(state, keys, host, admin, *, modules=(), sample=False, port=15250,
         config["sources"] = sources
         prepare.inputs(config, modules, ROOT)
         profile.separate([ROOT, state, keys, *(Path(item["path"]) for item in sources.values())])
+    searches = () if connections is None else documents.selection(connections)
+    require(not searches or not sample and sources is not None, "only new sites with published data")
     ports = {ROUTES[m]: PORTS[m] for m in (CONSOLE, *modules)}
+    ports.update({ROUTES[k]: documents.PORTS[k] for k in searches})
     # Keep the distinct registration numbers for the directory and grant
     # checks. They are not public listeners for integrated modules.
     policy = dict(origin=manager, ports=ports, sample=None, site_443=True)
@@ -83,13 +86,16 @@ def init(state, keys, host, admin, *, modules=(), sample=False, port=15250,
     for field in ("proxy_file", "directory_file"):
         new_file(Path(config[field]), secrets.token_urlsafe(32).encode("ascii"))
     policy["directory"] = sha256(profile.read(Path(config["directory_file"]), 43, private=True)).hexdigest()
+    if searches:
+        policy["documents"] = documents.initialize(keys, searches)
     key = keys / "usermgr.key"
     keygen(key)
     store = Store(state / "accounts/users.db", key)
     uid, code = store.initialize(name)
     with store.transaction() as db:
-        for m in (CONSOLE, *modules):
-            reserve(db, m, ROUTES[m], "Research Console" if m == CONSOLE else NAMES[m])
+        labels = NAMES | documents.NAMES | {CONSOLE: "Research Console"}
+        for m in (CONSOLE, *modules, *searches):
+            reserve(db, m, ROUTES[m], labels[m])
             db.execute("UPDATE apps SET status='active' WHERE id=? AND status='pending'", (m,))
             audit(db, "console", "Installed module", m)
         # Only an explicit opt-in on a new fictional site can seed source
@@ -145,7 +151,8 @@ def load(state, keys, *, verify=False):
     policy = prepare.parse(profile.read(files[0], private=True))
     fields = {"origin", "ports", "directory", "sample"}
     require(set(policy) == fields or
-            (set(policy) == fields | {"site_443"} and policy["site_443"] is True), "unexpected policy")
+            (set(policy) in (fields | {"site_443"}, fields | {"site_443", "documents"})
+             and policy["site_443"] is True), "unexpected policy")
     prepare.pin(policy["directory"])
     origin = policy["origin"]
     profile.addresses(dict(manager=origin, origin=origin + ":8453", port=15250))
@@ -161,7 +168,8 @@ def load(state, keys, *, verify=False):
         profile.source_offer(ROOT)
         verify_client(state, policy, sample)
     os.environ["USERMGR_APP_PORTS"] = json.dumps(ports)
-    os.environ["USERMGR_RECHECK_HASHES"] = json.dumps({CONSOLE: policy["directory"]})
+    hashes = documents.rechecks(policy) if "documents" in policy else {}
+    os.environ["USERMGR_RECHECK_HASHES"] = json.dumps({CONSOLE: policy["directory"], **hashes})
     os.environ["RC_SITE_443"] = "1" if policy.get("site_443") else "0"
     os.environ.pop("RC_CLEAR_NATIVE_COOKIES", None)
     return Store(files[1], files[2]), origin

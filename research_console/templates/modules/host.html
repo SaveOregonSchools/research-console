@@ -32,9 +32,9 @@
        'Confirm the district ID. A directory listing alone cannot establish which meetings or agreements are available.')
     ],
     'osint': [
-      ('captures', 'Which posts have I already captured?',
-       'Choose a platform or enter an account name. This searches your 100 newest match records without contacting providers.',
-       'Check the time of capture separately from the original post. A later capture can replace an item.')
+      ('captures', 'What have I already captured?',
+       'Review saved posts, Web Page Inspector findings and web archives without contacting providers.',
+       'Check the source and capture dates separately. For a web archive, the report shows when the job finished.')
     ]
   } %}
   {% set starts = namespace(items=[]) %}
@@ -75,10 +75,12 @@
   {% if entry.source == 'cfor' and ' in this release' in entry.version and 'Current version unverified.' in entry.detail %}
   <p class="rc-quiet">The version label describes the imported release. Check for later amendments before relying on it.</p>
   {% endif %}
-  <p class="rc-quiet">{{ 'Captured' if entry.source == 'osint' else 'Report viewed' }} · {{ entry.observed }}</p>
+  {% set wacz = entry.source == 'osint' and ' · Browsertrix · WACZ · Archive ' in entry.locator %}
+  <p class="rc-quiet">{{ 'Archive job completed' if wacz else 'Captured' if entry.source == 'osint' else 'Report viewed' }} · {{ entry.observed }}</p>
   {% if entry.digest %}
     {% set key = entry.locator.split(' · ', 1)[0] %}
     {% set checksum = 'Summary' if entry.source in ('irs990','cfor') else
+        'Whole WACZ file' if wacz else
         'Retained record' if entry.source == 'osint' else
         'Meeting record' if entry.source == 'edscanner' and key in ('board_meetings','meeting_versions')
         else 'Recorded' %}
@@ -169,7 +171,16 @@
         <p>Includes all {{ batch.rows|length }} canonical filings shown. Expires in two minutes. If any file cannot be verified, use the original profile.</p>
       </form>
       {% endif %}
-      {% if batch.partial %}<p class="mh-warning">Only the first {{ batch.rows|length }} rows are shown. {% if complete %}The full CSV includes up to 10,000 matches. Larger results require narrower filters.{% else %}Narrow the filters for a more complete result. CSV includes only these rows.{% endif %}</p>{% endif %}
+      {% if section == 'osint' and spec.key == 'captures' %}
+      {% set page_number = (values.get('page') or '1')|int %}
+      {% if batch.partial or page_number > 1 %}
+      <p class="rc-quiet">Page {{ page_number }}{% if batch.partial %} · To see more, set Page to {{ page_number + 1 }} and run the report again.{% endif %}{% if batch.rows %} The CSV contains only this page.{% endif %}</p>
+      {% endif %}
+      {% elif batch.partial %}<p class="mh-warning">Only the first {{ batch.rows|length }} rows are shown. {% if complete %}The full CSV includes up to 10,000 matches. Larger results require narrower filters.{% else %}Narrow the filters for a more complete result. CSV includes only these rows.{% endif %}</p>{% endif %}
+      {% if section == 'osint' and batch.rows and 'Web archive' in batch.rows|map(attribute=1) %}
+      <p class="rc-quiet">For web archives, Captured (UTC) is when the job finished. The job recorded the SHA-256 of the whole WACZ file. This report does not open the file or verify its availability, integrity or coverage.</p>
+      {% if archive_history_url %}<p><a class="rc-inline" href="{{ archive_history_url }}" target="_blank" rel="noopener noreferrer">My jobs and downloads ↗</a> · Opens your protected workspace. Match the job time and checksum before using a file.</p>{% endif %}
+      {% endif %}
       {% if batch.rows %}
       {% if offers_reviews %}
       <p class="rc-quiet">{% if selections %}Review the citation in a new tab, then choose a private case. Nothing is saved until you confirm. Selections expire after five minutes.{% endif %}
@@ -283,7 +294,7 @@
       </div>
       {% else %}
       <p class="rc-quiet" role="status">
-        {% if section == 'osint' %}No eligible captures matched in the reviewed window. Check the account or platform and the time of capture.
+        {% if section == 'osint' %}No eligible captures matched{% if spec.key == 'captures' and page_number > 1 %} on this page. Try page 1 with the same filters.{% elif spec.key == 'captures' %} in the reviewed window. Clear Account to include page findings and web archives.{% else %} in the reviewed window. Check the Item ID in Retained captures.{% endif %}
         {% elif manual %}No records matched these filters. Check your conditions and the available fields.
         {% elif empty_result is defined and empty_result %}No records matched these filters. {{ empty_result[0] }}
           {% if empty_result[1] %}<a href="{{ empty_result[1] }}">{{ empty_result[2] }}</a>{% endif %}
@@ -439,6 +450,23 @@
   {% endif %}
 {% endif %}
 {% if back_search and batch is not defined %}{{ return_results() }}{% endif %}
+{% set connections = namespace(keys=[]) %}
+{% if ui.module_cases and section in ('dashboard','tools') and request is defined and request and g is defined and g.profile %}
+  {% for key, title in [('filestore','Document library'),('legiview-search','Legislative documents')] %}
+    {% if key in request.environ.get('research_console.document_connections', ()) and key in g.profile.modules %}
+      {% set connections.keys = connections.keys + [(key,title)] %}
+    {% endif %}
+  {% endfor %}
+{% endif %}
+{% if connections.keys %}
+  <nav class="mh-home-actions" aria-label="Document search">
+    {% for key, title in connections.keys %}
+      <a class="rc-btn mh-secondary" href="{{ ui.base }}/pilot/module/{{ key }}/search" {{ new_tab(ui) }}>
+        {{ icon('search',17) }}{{ title }}{% if ui.access.new_tabs %} {{ icon('arrow',15) }}{% endif %}
+      </a>
+    {% endfor %}
+  </nav>
+{% endif %}
 {% if section == 'dashboard' %}
   {% if ui.module_cases %}
   {% call dashboard(ui, starts=starts) %}
@@ -451,6 +479,9 @@
     {% elif ui.modules %}
       <h2>Build a private case</h2>
       <p>Choose a report below. Review the source and date of each result before saving it to a case.</p>
+    {% elif connections.keys %}
+      <h2>Search documents</h2>
+      <p>Choose an authorized collection above to find a document and open the original.</p>
     {% else %}
       <h2>No research modules available</h2>
       <p>Ask your administrator to check which modules and data sources your account can use.</p>
@@ -664,7 +695,7 @@
       {% if 'osint' in ui.access.modules %}
       <details>
         <summary>Reviewing retained captures</summary>
-        <p>Some providers and older records fall outside the available reports. Check the saved timestamp and record checksum. Neither a matching handle nor a checksum verifies identity.</p>
+        <p>Choose Web Page Inspector to see individual findings or Saved web archives to see completed archive jobs. Leave Account blank for both. Older records can fall outside the report. Neither a matching handle nor a checksum verifies identity.</p>
       </details>
       {% endif %}
       {% if 'legiview' in ui.access.modules or 'edscanner' in ui.access.modules %}

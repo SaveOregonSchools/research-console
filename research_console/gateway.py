@@ -127,6 +127,8 @@ def application():
         settings["directory"] = directory_client(manager, installation, key)
         settings["labor"] = os.environ.get("RC_LABOR_ENABLED") == "1"
         settings["integrated_reports"] = os.environ.get("RC_INTEGRATED_REPORTS") == "1"
+        if sources := os.environ.get("RC_DOCUMENT_SOURCES"):
+            settings["document_search"] = tuple(sources.split())
     app = create_live_app(protection=protection, manager_origin=manager,
                           finance_enabled=os.environ.get("RC_FINANCE_ENABLED") == "1", **settings)
     return wrap(app, origin=origin, proxy_key=proxy)

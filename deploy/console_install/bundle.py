@@ -49,6 +49,32 @@ IDENTITY = (
         otp password qr secret setup signout two_step users unified/entry unified/icons unified/landscape
     """.split()),
 )
+# Keep the predecessor identity inventory immutable. The original site
+# migration and its rollback use it independently of this combined package.
+OPERATIONS = (
+    "deploy/console_install/documents.py", "deploy/console_install/document_client.py",
+    "deploy/console_install/document_plan.py", "deploy/console_install/document_host.py",
+    "deploy/console_install/document_backend.py", "deploy/console_install/document_engine.py",
+    "docs/Managed-documents.md", "docs/Third-party.md",
+    "docs/Document-install.md", "docs/Component-checks.md", "docs/Administration.md",
+    "identity/usermgr/operations.py", "identity/usermgr/component_checks.py",
+    "identity/usermgr/templates/documents.html", "identity/usermgr/templates/updates.html",
+    "identity/usermgr/static/operations.css",
+)
+DOCUMENTS = (
+    *("deploy/document_readers/" + name + ".py" for name in
+      ("__init__", "gateway", "runtime", "service", "site_web")),
+    *("research_console/" + name + ".py" for name in """
+        __init__ access applications catalog live_shell module_catalog records
+        finance_edge finance_wire module_ingress case_reference document_worker
+        document_reference document_search document_compat document_handoff
+        document_web document_case_service
+    """.split()),
+    *("research_console/templates/" + name + ".html" for name in
+      ("document_search", "document_download", "document_unavailable", "unified/icons")),
+    "research_console/static/document_search.css", "research_console/static/document_search.js",
+)
+COMBINED = IDENTITY + OPERATIONS + DOCUMENTS
 _NATIVE = {
     "argon2_cffi_bindings": ("cp310-abi3", "manylinux_2_26_x86_64.manylinux_2_28_x86_64"),
     "cffi": ("cp314-cp314", "manylinux2014_x86_64.manylinux_2_17_x86_64"),
@@ -61,6 +87,29 @@ _LICENSES = {"argon2_cffi": "MIT", "argon2_cffi_bindings": "MIT", "cffi": "MIT-0
 
 def source(name):
     return builder.host._read(ROOT, name)
+
+
+def portable(name, data):
+    """Keep only public viewer routes. Never infer a remote engine or local backing store."""
+    if name == "research_console/document_reference.py":
+        start = data.index(b"_TARGETS = {")
+        end = data.index(b"\n_HEX =", start)
+        portable_targets = b"""_TARGETS = {
+    "filestore": ("/sist2-api", 8444, None, None, None, None),
+    "legiview-search": ("/legiview-search", 8445, None, None, None, None),
+}"""
+        op.require(data[start:end] == portable_targets or op.digest(data[start:end]) ==
+                   "07e0dbef07654b8430ae4958d4a6420ec95d20da5076e22469b9ee01995a50d9",
+                   "Review the document target selection.")
+        return data[:start] + portable_targets + data[end:]
+    if name == "deploy/document_readers/site_web.py":
+        public = b"InaccessiblePaths=-/var/lib/rc-finance -/var/lib/usermgr -/var/lib/osint"
+        lines = [line for line in data.splitlines() if line.startswith(b"InaccessiblePaths=-/var/lib/rc-finance ")]
+        op.require(len(lines) == 1 and (lines[0] == public or op.digest(lines[0]) ==
+                   "060ff16f288cd83ca76d18e82fcbb2441a926f428dc231d136b30acf556035bf"),
+                   "Review the document service confinement.")
+        return data.replace(lines[0], public)
+    return data
 
 
 def pins(raw):
@@ -183,7 +232,8 @@ def identity_wheel(filename, data, checksum):
 
 def identity_payload(directory):
     op.plain(directory, directory=True)
-    entries = {name: source(name) for name in IDENTITY}
+    bootstrap.validate_members(COMBINED)
+    entries = {name: portable(name, source(name)) for name in COMBINED}
     checksums = {}
     for filename, checksum in identity_pins().items():
         data = op.read(directory / filename, 8 * 1024**2)
@@ -230,9 +280,13 @@ def archive(directory, *, identity_wheels=None):
             b"# Research Console\n\n[Guided first installation](docs/First-install.md)"
             b" | [Bring your own data](docs/Data-onboarding.md)"
             b" | [Configure services](docs/Service-setup.md)"
+            b" | [Document search](docs/Document-install.md)"
+            b" | [Administration](docs/Administration.md)"
+            b" | [Software checks](docs/Component-checks.md)"
             b" | [Install and verify the combined package](docs/Console-installation.md)"
             b" | [First account](docs/Console-accounts.md) | [Training site](docs/Sample-investigation.md)"
             b" | [Upgrade and recovery](docs/Upgrade-and-recovery.md)"
+            b" | [Software and licenses](docs/Third-party.md)"
             b" | [Third-party credits](THIRD-PARTY.txt) | [Dependency sources](dependency-sources.json)\n"
         )
         entries["requirements.lock"] += lock

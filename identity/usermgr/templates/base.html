@@ -62,6 +62,7 @@
 <link rel="icon" href="{{ url_for('static', filename='workspace-v1.svg') }}" type="image/svg+xml">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='workspace-v1.css') }}">
+{% if request.blueprint == 'operations' %}<link rel="stylesheet" href="{{ url_for('static', filename='operations.css') }}">{% endif %}
 </head>
 <body>
 <a href="#main" class="rc-skip">Skip to content</a>
@@ -82,6 +83,8 @@
         <a class="admin-index" href="{{ url_for('manage.administration') }}"{% if request.endpoint == 'manage.administration' %} aria-current="page"{% endif %}>{{ module_icon('admin') }}Administration center</a>
         {{ link('manage.users','Users and access','users',['manage.users','manage.edit']) }}
         {{ link('apps.registry','Module registry','apps',['apps.registry','apps.change']) }}
+        {{ link('operations.documents','Document collections','grid',['operations.documents']) }}
+        {{ link('operations.updates','Software updates','audit',['operations.updates']) }}
         {{ link('manage.activity','Activity history','audit',['manage.activity']) }}
       {% endif %}
     </nav>
@@ -93,7 +96,7 @@
     </div>
   </aside>
   <main id="main" tabindex="-1">
-    {% if g.user.manager and request.endpoint in ('manage.users','manage.edit','apps.registry','manage.activity') %}
+    {% if g.user.manager and request.endpoint in ('manage.users','manage.edit','apps.registry','manage.activity','operations.documents','operations.updates') %}
       <a class="back" href="{{ url_for('manage.administration') }}">{{ icon('back',16) }} Administration center</a>
     {% endif %}
     {{ content }}

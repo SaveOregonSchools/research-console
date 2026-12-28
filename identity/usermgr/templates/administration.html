@@ -46,6 +46,18 @@
       <span class="badge {{ 'active' if g.user.has_otp else 'pending' }}">Your 2FA is {{ 'on' if g.user.has_otp else 'off' }}</span>
     </div>
   </section>
+  <section class="card">
+    <span class="appmark">{{ icon('grid',23) }}</span>
+    <h2>Document collections</h2>
+    <p>Check indexing, permissions and recovery for each independent search.</p>
+    <a class="button secondary" href="{{ url_for('operations.documents') }}">Manage collections {{ icon('arrow',16) }}</a>
+  </section>
+  <section class="card">
+    <span class="appmark">{{ icon('audit',23) }}</span>
+    <h2>Software updates</h2>
+    <p>Compare installed components with stable releases and check compatibility.</p>
+    <a class="button secondary" href="{{ url_for('operations.updates') }}">Review software {{ icon('arrow',16) }}</a>
+  </section>
 </div>
 <p class="note">Only the server operator can appoint or recover account managers. Account management alone grants no research access.</p>
 {% endblock %}

@@ -9,7 +9,7 @@ from .access import APP_ID, Protection, admit, revalidate, valid_origin
 
 
 def create_live_app(*, protection: Protection, manager_origin: str, finance_enabled=False,
-                    directory=None, labor=False, integrated_reports=False) -> Flask:
+                    directory=None, labor=False, integrated_reports=False, document_search=()) -> Flask:
     if (type(protection) is not Protection or not protection.valid(stateless=True)
             or protection.mount != f"/{APP_ID}/" or not valid_origin(manager_origin)):
         raise ValueError("Invalid Console configuration")
@@ -27,6 +27,13 @@ def create_live_app(*, protection: Protection, manager_origin: str, finance_enab
         reports = {m.module_id: m.tools for m in EXPANDED}
         app.jinja_env.globals["specialist_url"] = lambda source, key: specialist_url(
             source, key, manager_origin, g.listing.modules)
+    # Opt in only to installed routes. Directory grants still determine the
+    # visible links and the original, separately protected viewer stays available.
+    if (type(document_search) is not tuple or any(k not in ("filestore", "legiview-search")
+            for k in document_search) or len(document_search) != len(set(document_search))
+            or document_search and directory is None):
+        raise ValueError("Invalid document search selection")
+    reports.update({source: ("search",) for source in document_search})
     if directory is not None:
         if not callable(directory) or manager.port is not None:
             raise ValueError("Invalid directory settings")

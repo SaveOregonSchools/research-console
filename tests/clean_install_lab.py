@@ -198,9 +198,13 @@ def browser(root):
     cookies = CookieJar()
     tls = ssl.create_default_context(cafile=root / "ca.crt")
 
-    def visit(path, data=None, *, status=200, location=None):
+    def visit(path, data=None, *, status=200, location=None, menu=False):
         body = None if data is None else urlencode(data).encode("ascii")
         request = Request(SITE + path, data=body, headers={"Accept": "text/html"})
+        if menu:
+            assert path == "/usermgr/signout" and body is None
+            for key, value in (("Site", "same-origin"), ("User", "?1"), ("Mode", "navigate"), ("Dest", "document")):
+                request.add_header("Sec-Fetch-" + key, value)
         if body is not None:
             request.add_header("Origin", SITE)
             request.add_header("Content-Type", "application/x-www-form-urlencoded")
@@ -215,7 +219,13 @@ def browser(root):
                 assert all(c.secure and c.has_nonstandard_attr("HttpOnly") and c.path != "/" for c in cookies)
                 if path.startswith(HOME) and status == 200:
                     assert "no-store" in response.getheader("Cache-Control", "")
-                return response.read().decode("utf-8")
+                page = response.read().decode("utf-8")
+                if menu:
+                    nonce, = re.findall(r'<script nonce="([A-Za-z0-9_-]{32})">', page)
+                    assert f"script-src 'nonce-{nonce}'" in response.getheader("Content-Security-Policy", "")
+                    assert "document.getElementById('end-session').submit()" in page
+                    assert 'id="end-session"' in page and "Sign out of Research Console?" not in page
+                return page
 
     return visit
 
@@ -227,9 +237,16 @@ def submit(visit, path, page, action, **values):
 
 
 def logout(visit):
-    csrf = re.search(r'name="csrf" value="([^"]+)"', visit("/usermgr/signout"))[1]
+    # An ordinary GET must never end a session. Reproduce the menu's
+    # navigation metadata, then issue the protected POST its nonce script sends.
+    assert 'id="end-session"' not in visit("/usermgr/signout")
+    menu = visit("/usermgr/signout", menu=True)
+    form = menu.split('id="end-session"', 1)[1].split("</form>", 1)[0]
+    assert 'action="/usermgr/logout"' in form
+    csrf = re.search(r'name="csrf" value="([^"]+)"', form)[1]
     visit("/usermgr/logout", {"csrf": csrf}, status=303, location="/usermgr/login")
     visit(CASES, status=401)
+    print("PASS ordinary GET preserved login, menu nonce, protected sign-out POST and session denial", flush=True)
 
 
 def sign_in(visit, code):

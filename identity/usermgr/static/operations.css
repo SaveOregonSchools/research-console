@@ -1,0 +1,20 @@
+.ops {max-width: 70rem; margin-inline:auto}
+.ops .ops-bar,.ops .ops-line,.ops dl div {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.65rem 1rem}
+.ops .ops-bar {margin:1.2rem 0; font-size:.91rem}
+.ops .ops-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:1rem}
+.ops .card {margin:0 0 1rem; max-width:none; min-width:0}
+.ops .ops-line :is(h2,h3),.ops .ops-bar form {margin:0}
+.ops .ops-line h3 {font-size:1.08rem}
+.ops dl {display:block; margin:1rem 0}
+.ops dl div {padding:.55rem 0;border-bottom:1px solid #899bb539}
+.ops dd {margin:0; font-weight:600; overflow-wrap:anywhere}
+.ops dt {font-weight:400; opacity:.85}
+.ops article {padding:.85rem 0}
+.ops article+article {border-top:1px solid #899bb548;margin-top:.6rem;padding-top:1.4rem}
+.ops details {padding:.8rem 0}
+.ops summary {cursor:pointer; font-weight:600}
+.ops code {font-size:.85rem;overflow-wrap:anywhere}
+.ops textarea {box-sizing:border-box; width:100%; font:inherit; margin:.7rem 0; padding:.7rem; background:transparent; color:inherit}
+.ops .ops-notice {padding:.9rem 1rem; border-inline-start:4px solid #3482a6; background:#358cb51a;line-height:1.5}
+.ops .actions {display:flex;gap:.8rem;align-items:center;flex-wrap:wrap}
+@media(max-width:38rem){.ops .ops-bar form,.ops .ops-bar button {width:100%}.ops .card {padding:1rem}.ops dl div {align-items:baseline}}

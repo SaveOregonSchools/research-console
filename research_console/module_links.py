@@ -126,6 +126,9 @@ def related(source, tool, columns, row):
     for target in targets:
         if source == "osint":
             values = {"item_id": cells.get("Item ID", "")}
+            if re.fullmatch(r"A[a-f0-9]{24}", values["item_id"]):
+                yield target, values
+                continue
         elif source == "legiview":
             if target == "document_versions":
                 values = {"document_id": cells.get("LegiView document ID", "")}
