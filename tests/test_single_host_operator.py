@@ -17,6 +17,30 @@ from research_console.module_bundles import EXPANDED
 from research_console.module_registry import Registry
 
 
+class WindowsFolderCheck(unittest.TestCase):
+    def test_bounded_cold_start_and_literal_paths(self):
+        paths = ["Windows folder [1]", "example 'other'"]
+        with patch("subprocess.run") as run:
+            run.return_value.returncode = 0
+            profile.check_windows_acl("tool", "read-only script", paths)
+            self.assertEqual(60, run.call_args.kwargs["timeout"])
+            self.assertEqual(paths, json.loads(run.call_args.kwargs["input"]))
+            self.assertNotIn(paths[0], run.call_args.args[0])
+            self.assertEqual(1, run.call_count)
+
+    def test_failed_check_never_authorizes_and_does_not_leak_paths(self):
+        import subprocess
+        for failure in (subprocess.TimeoutExpired("private value", 60), OSError("private value"),
+                        subprocess.CompletedProcess("private value", 1)):
+            with self.subTest(kind=type(failure)), patch("subprocess.run", side_effect=[failure]) as run:
+                with self.assertRaises(ValueError) as error:
+                    profile.check_windows_acl("tool", "check", ["private value"])
+                self.assertNotIn("private value", str(error.exception))
+                self.assertEqual(1, run.call_count)
+        with self.assertRaises(ValueError):
+            profile.check_windows_acl("tool", "check", [])
+
+
 def write(path, raw):
     path.touch(mode=0o600, exist_ok=False)
     path.write_bytes(raw)

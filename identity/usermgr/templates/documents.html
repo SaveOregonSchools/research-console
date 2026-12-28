@@ -3,6 +3,10 @@
 {% block body %}
 <div class="ops">
   <h1>Document collections</h1>
+  {% if library_labels is defined %}
+    <p><a class="button secondary" href="{{ url_for('libraries.manage') }}">Manage collections and prepared viewers</a></p>
+    <h2>Optional built-in connections</h2>
+  {% endif %}
   <p class="lede">Each collection has a separate index and access list. Account administration alone gives no access to documents.</p>
   {% if notice %}<p class="ops-notice" role="status">{{ notice }}</p>{% endif %}
   <div class="ops-bar">

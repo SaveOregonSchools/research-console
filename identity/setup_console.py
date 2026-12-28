@@ -20,7 +20,7 @@ if __name__ == "__main__":
 
 from deploy.console_install import documents, prepare
 from deploy.single_host import profile
-from usermgr import _app_ports
+from usermgr import _app_ports, libraries
 from usermgr.__main__ import change, check
 from usermgr.apps import CONSOLE, ROUTES, check_pair, console_assigned, grant, reserve
 from usermgr.console import application as account_service
@@ -167,12 +167,18 @@ def load(state, keys, *, verify=False):
     if verify:
         profile.source_offer(ROOT)
         verify_client(state, policy, sample)
-    os.environ["USERMGR_APP_PORTS"] = json.dumps(ports)
+    store = Store(files[1], files[2])
     hashes = documents.rechecks(policy) if "documents" in policy else {}
+    bindings = libraries.configured(store, policy)
+    for key, binding in bindings.items():
+        if not binding["retired"]:
+            ports["/" + key + "/"] = binding["port"]
+            hashes[key] = binding["recheck_sha256"]
+    os.environ["USERMGR_APP_PORTS"] = json.dumps(ports)
     os.environ["USERMGR_RECHECK_HASHES"] = json.dumps({CONSOLE: policy["directory"], **hashes})
     os.environ["RC_SITE_443"] = "1" if policy.get("site_443") else "0"
     os.environ.pop("RC_CLEAR_NATIVE_COOKIES", None)
-    return Store(files[1], files[2]), origin
+    return store, origin
 
 
 def application(store, *, origin):
@@ -181,6 +187,8 @@ def application(store, *, origin):
 
     offer = profile.source_offer(ROOT)
     app = account_service(store, origin=origin)
+    if app.config["RC_SITE_443"]:
+        libraries.install(app, store)
     app.jinja_env.globals["software_source"] = offer
     suffix = "" if app.config["RC_SITE_443"] else ":" + str(app.config["APP_PORTS"][ROUTES[CONSOLE]])
     console = origin + suffix + ROUTES[CONSOLE]
@@ -225,16 +233,18 @@ def serve(app):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("action", choices=("init", "verify", "serve", "recover", "promote", "demote"))
+    parser.add_argument("action", choices=("init", "verify", "serve", "recover", "promote", "demote", "add-viewer"))
     parser.add_argument("--state", required=True, type=Path)
     parser.add_argument("--keys", required=True, type=Path)
     parser.add_argument("--host")
     parser.add_argument("--username")
     parser.add_argument("--sample", action="store_true")
     parser.add_argument("--modules", nargs="+", choices=tuple(NAMES))
+    parser.add_argument("--viewer", type=Path, help="Private approval file for a protected document viewer.")
     args = parser.parse_args()
     os.umask(0o077)
     require(os.name != "posix" or os.geteuid() != 0, "use the protected service identity")
+    require((args.action == "add-viewer") == (args.viewer is not None), "provide one viewer approval")
     if args.action in ("init", "recover"):
         require(sys.stdout.isatty() and sys.stdin.isatty(), "private interactive terminal required")
     if args.action == "init":
@@ -244,7 +254,12 @@ def main():
         origin = "https://" + args.host
     else:
         require(not args.host and not args.modules and not args.sample, "initial setup options only")
-        store, origin = load(args.state, args.keys, verify=args.action == "verify")
+        store, origin = load(args.state, args.keys, verify=args.action in ("verify", "add-viewer"))
+        if args.action == "add-viewer":
+            require(not args.username, "unexpected user")
+            libraries.prepare(store, args.viewer)
+            print("Viewer prepared. Restart the account service, then review Document collections. No access granted.")
+            return
         if args.action in ("verify", "serve"):
             require(not args.username, "unexpected user")
             if args.action == "serve":

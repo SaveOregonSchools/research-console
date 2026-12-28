@@ -22,10 +22,10 @@ _USER = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
 _SEARCH = r"(?:[a-zA-Z0-9_.@+-]|%(?:40|2[Bb]|20)){0,80}"
 _FORMS = (
     f"login(?:[?]app={_APP})?", "login/code", "activate", "setup(?:[?]two_step=1)?",
-    "documents", "updates", "account", "account/two-step", "apps", f"users/(?:new|{_USER})",
+    "documents", "collections", "updates", "account", "account/two-step", "apps", f"users/(?:new|{_USER})",
 )
 _READS = (
-    "", *_FORMS, "account[?]saved=preferences", "signout", "administration", "connections", "health",
+    "", *_FORMS, "account[?]saved=preferences", "signout", "administration", "connections", "libraries", "health",
     f"users(?:[?]q={_SEARCH})?",
     "audit(?:[?]before=[1-9][0-9]{0,18})?", f"launch/{_APP}(?:[?]handoff=1)?",
     "(?:documents|updates)[?]result=(?:queued|busy|unavailable|registered|invalid)",

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}My document searches{% endblock %}
+{% block body %}
+<h1>My document searches</h1>
+{% if items %}
+  <p class="lede">Choose one collection. Each opens its own protected viewer.</p>
+  <div class="tiles">
+  {% for item in items %}
+    <a class="card tile" href="{{ url_for('apps.launch',app_id=item.id) }}"{% if new_tabs %} target="_blank" rel="noopener" title="Opens in a new tab"{% endif %}>
+      <span class="row"><span class="appmark">{{ icon('grid',22) }}</span>{{ icon('open' if new_tabs else 'arrow',18) }}</span>
+      <strong><bdi>{{ item.name }}</bdi></strong>
+      <small>Search documents</small>
+    </a>
+  {% endfor %}
+  </div>
+{% else %}
+  <div class="card empty">
+    <h2>No document searches available</h2>
+    <p>Ask an account manager about access to a collection.</p>
+  </div>
+{% endif %}
+{% if g.user.manager %}<p><a href="{{ url_for('libraries.manage') }}">Manage collections</a></p>{% endif %}
+{% endblock %}

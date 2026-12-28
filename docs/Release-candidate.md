@@ -1,10 +1,16 @@
-# Research Console v1.0-rc.3
+# Research Console v1.0-rc.4
 
 This is a development candidate for private evaluation. Publication and production cutover are separate decisions.
 
-## Changes from RC2
+## Changes from RC3
 
-This candidate adds optional document search connections, [administration tools](Administration.md), [component checks](Component-checks.md) and a single-click sign-out action. The document library and legislative documents keep separate permissions. A fresh installation leaves both connections off. The report-only build still requires its own authentication.
+Administrators can register [additional prepared document collections](Configurable-collections.md), name them for their own site and manage their permissions independently. A new collection starts without grants. Users open authorized viewers from My document searches. The operator supplies a protected viewer and an independent authorization check for each collection. This installer does not include production archives or automatically enroll a data feed.
+
+Windows setup now allows up to 60 seconds for a cold start of its folder permission check. An unreadable, unsafe or timed-out check still stops installation. Keep incomplete installations offline and resolve any reported access problem before connecting clients.
+
+## Existing capabilities
+
+Research Console includes optional document search connections, [administration tools](Administration.md), [component checks](Component-checks.md) and a single-click sign-out action. The document library and legislative documents keep separate permissions. A fresh installation leaves both connections off. The report-only build still requires its own authentication.
 
 ## What to try
 
@@ -17,7 +23,7 @@ This candidate adds optional document search connections, [administration tools]
 
 ## Verify the candidate
 
-The release directory pairs an offline combined installer with the matching source archive, `LICENSE`, `clean_install_lab.py`, `THIRD-PARTY.txt`, `dependency-sources.json`, `release.json` and `SHA256SUMS`. The staged installer filename is `ResearchConsole-v1.0-rc.3.pyz`. Extract `ResearchConsole-v1.0-rc.3-source.zip` in a new private directory to read the guides and inspect or rebuild the application. The source archive includes the build scripts, both platform wheel manifests and the four fictional screenshots.
+The release directory pairs an offline combined installer with the matching source archive, `LICENSE`, `clean_install_lab.py`, `THIRD-PARTY.txt`, `dependency-sources.json`, `release.json` and `SHA256SUMS`. The staged installer filename is `ResearchConsole-v1.0-rc.4.pyz`. Extract `ResearchConsole-v1.0-rc.4-source.zip` in a new private directory to read the guides and inspect or rebuild the application. The source archive includes the build scripts, both platform wheel manifests and the four fictional screenshots.
 
 Obtain the SHA-256 of `SHA256SUMS` through a trusted channel independently of the files being checked. Keep raw file bytes unchanged. Run the relevant block from the release directory before executing any installer or test script. Stop on any mismatch.
 

@@ -1,5 +1,7 @@
 # Optional document connections on a new Linux site
 
+For a directory of protected searches or a separately provisioned viewer, see [Configurable document collections](Configurable-collections.md). The two built-in connections below are optional.
+
 Choose **3** in [First installation](First-install.md) to connect the document library, legislative documents, or both. Select at least one reporting module with its published data. The normal training and own-data options leave document connections off. The Windows installer and the report-only package do not offer this Linux service option.
 
 **For a fresh Linux host** follow [managed document installation](Managed-documents.md) to provision the engines, independent viewers and document services from separately obtained, pinned local software.

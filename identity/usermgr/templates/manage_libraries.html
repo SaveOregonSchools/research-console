@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Manage document collections{% endblock %}
+{% macro control(item,action) %}
+  {{ csrf() }}
+  <input type="hidden" name="action" value="{{ action }}">
+  <input type="hidden" name="key" value="{{ item.key }}">
+  <input type="hidden" name="revision" value="{{ item.revision }}">
+{% endmacro %}
+{% block body %}
+<div class="ops">
+  <a class="back" href="{{ url_for('operations.documents') }}">Document collections</a>
+  <h1>Manage document collections</h1>
+  <p class="lede">Choose a prepared viewer, name the collection and review its route. Assign access to each collection separately.</p>
+  <div class="ops-bar">
+    <a href="{{ url_for('manage.users') }}">Users and access</a>
+    <a href="{{ url_for('apps.registry') }}">Module registry</a>
+    <a href="{{ url_for('libraries.directory') }}">My document searches</a>
+  </div>
+  {% if not items %}
+    <section class="card"><h2>No viewers configured</h2>
+      <p>The two built-in connections are optional. A server operator can also prepare an independent protected viewer for another collection.</p>
+    </section>
+  {% endif %}
+  <div class="ops-grid">
+  {% for item in items %}
+    <section class="card">
+      <div class="ops-line"><h2><bdi>{{ item.label }}</bdi></h2>
+        <span class="badge {{ 'active' if item.state == 'active' else 'pending' }}">{{ item.state|capitalize }}</span>
+      </div>
+      <p>{{ 'Built-in connection' if item.builtin else 'Independently prepared viewer' }} &middot; <code>{{ item.key }}</code></p>
+      {% if item.state == 'retired' %}
+        <p>This ID is permanently retired. Previous grants and references remain recorded.</p>
+      {% elif item.state == 'unavailable' %}
+        <p>Ask the operator to check the route and restart the account service after configuration.</p>
+      {% else %}
+        <p>HTTPS {{ item.port }} &middot; <code>{{ item.path }}</code></p>
+        {% if item.state == 'prepared' %}
+          <form method="post">
+            {{ control(item,'register') }}
+            <label>Collection name <input required name="label" maxlength="80"></label>
+            <button>Add for review</button>
+          </form>
+        {% else %}
+          <details>
+            <summary>Rename collection</summary>
+            <p>Only the directory name changes. Existing references and permissions stay with the same ID.</p>
+            <form method="post">
+              {{ control(item,'rename') }}
+              <label>Collection name <input required name="label" maxlength="80" value="{{ item.label }}"></label>
+              <button>Save name</button>
+            </form>
+          </details>
+          {% if item.builtin %}
+            <p>Use Module registry to change availability for this connection.</p>
+          {% elif item.state == 'active' %}
+            <details>
+              <summary>Pause collection</summary>
+              <p>Block access for everyone and end this viewer’s sessions. Existing assignments remain in place.</p>
+              <form method="post">{{ control(item,'pause') }}<button class="secondary">Pause collection</button></form>
+            </details>
+          {% else %}
+            <p>{{ 'Review existing assignments before restoring access.' if item.state == 'disabled' else 'Verify the protected route before approval. Approval grants no access.' }}</p>
+            <form method="post">{{ control(item,'activate') }}<button>{{ 'Restore access' if item.state == 'disabled' else 'Approve collection' }}</button></form>
+            {% if item.state == 'disabled' %}
+              <details>
+                <summary>Retire permanently</summary>
+                <p>This ID cannot be reused. Files and grants remain in place.</p>
+                <form method="post">{{ control(item,'retire') }}
+                  <label>Enter {{ item.key }} to confirm <input required name="confirm" autocomplete="off"></label>
+                  <button class="danger">Retire collection</button>
+                </form>
+              </details>
+            {% endif %}
+          {% endif %}
+        {% endif %}
+      {% endif %}
+    </section>
+  {% endfor %}
+  </div>
+  <details class="card">
+    <summary>Prepare another collection</summary>
+    <p>Ask the operator to follow the Configurable collections guide. Each external viewer needs an isolated index, a read-only document root and its own protected HTTPS gateway. The gateway must recheck permissions for previews and downloads. This page does not start a server or index files.</p>
+  </details>
+</div>
+{% endblock %}

@@ -465,7 +465,6 @@ def private_acl(files):
     """
     if os.name != "nt":
         return
-    import subprocess
     tool = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     script = r"""
     $ErrorActionPreference = 'Stop'
@@ -491,10 +490,23 @@ def private_acl(files):
     }
     exit 0
     """
-    result = subprocess.run([tool, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
-                            input=json.dumps(list(map(str, files))).encode("ascii"), timeout=15,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            creationflags=subprocess.CREATE_NO_WINDOW)
+    check_windows_acl(tool, script, files)
+
+
+def check_windows_acl(tool, script, files):
+    """Allow a cold PowerShell start without accepting unfinished access checks."""
+    import subprocess
+    paths = list(map(str, files))
+    require(paths, "missing private Windows ACL targets")
+    try:
+        result = subprocess.run([tool, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+                                input=json.dumps(paths).encode("ascii"), timeout=60,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:
+        raise ValueError("Windows folder permission check timed out. Keep this installation offline.") from None
+    except OSError:
+        raise ValueError("Windows folder permission check unavailable") from None
     require(result.returncode == 0, "private Windows ACL")
 
 

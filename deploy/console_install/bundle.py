@@ -52,6 +52,8 @@ IDENTITY = (
 # Keep the predecessor identity inventory immutable. The original site
 # migration and its rollback use it independently of this combined package.
 OPERATIONS = (
+    "docs/Configurable-collections.md", "identity/usermgr/libraries.py",
+    "identity/usermgr/templates/libraries.html", "identity/usermgr/templates/manage_libraries.html",
     "deploy/console_install/documents.py", "deploy/console_install/document_client.py",
     "deploy/console_install/document_plan.py", "deploy/console_install/document_host.py",
     "deploy/console_install/document_backend.py", "deploy/console_install/document_engine.py",
@@ -281,6 +283,7 @@ def archive(directory, *, identity_wheels=None):
             b" | [Bring your own data](docs/Data-onboarding.md)"
             b" | [Configure services](docs/Service-setup.md)"
             b" | [Document search](docs/Document-install.md)"
+            b" | [Configure collections](docs/Configurable-collections.md)"
             b" | [Administration](docs/Administration.md)"
             b" | [Software checks](docs/Component-checks.md)"
             b" | [Install and verify the combined package](docs/Console-installation.md)"

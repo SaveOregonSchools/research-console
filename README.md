@@ -6,7 +6,7 @@
 
 Research Console brings public records into one investigative workspace. Start with a contractor on a nonprofit’s Form 990, check Oregon campaign contributions and payments, and save the records that support a lead. You can also start with a campaign transaction and work back to a nonprofit filing.
 
-A single HTTPS website on port 443 brings together research modules, private cases and independently protected document searches. Document viewers can run on separate protected origins. Each module keeps its own permissions. More datasets and research tools can join the same workflow as the project grows.
+A single HTTPS website on port 443 brings together research modules, private cases and independently protected document searches. Document viewers can run on separate protected origins. Each module keeps its own permissions. Administrators can [register additional document collections](docs/Configurable-collections.md) with site-specific names and independent access lists. More datasets and research tools can join the same workflow as the project grows.
 
 ![Research Console dashboard with research modules and starting points](docs/screenshots/dashboard.png)
 
