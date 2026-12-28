@@ -22,23 +22,53 @@ class WindowsFolderCheck(unittest.TestCase):
         paths = ["Windows folder [1]", "example 'other'"]
         with patch("subprocess.run") as run:
             run.return_value.returncode = 0
-            profile.check_windows_acl("tool", "read-only script", paths)
+            run.return_value.stdout = b"verified"
+            profile.check_windows_acl(paths)
             self.assertEqual(60, run.call_args.kwargs["timeout"])
             self.assertEqual(paths, json.loads(run.call_args.kwargs["input"]))
+            self.assertEqual(run.call_args.args[0][1:], ["-IBS", Path(profile.__file__).resolve(), "_private-acl"])
             self.assertNotIn(paths[0], run.call_args.args[0])
             self.assertEqual(1, run.call_count)
 
     def test_failed_check_never_authorizes_and_does_not_leak_paths(self):
         import subprocess
         for failure in (subprocess.TimeoutExpired("private value", 60), OSError("private value"),
-                        subprocess.CompletedProcess("private value", 1)):
+                        subprocess.CompletedProcess("private value", 1), subprocess.CompletedProcess("empty", 0)):
             with self.subTest(kind=type(failure)), patch("subprocess.run", side_effect=[failure]) as run:
                 with self.assertRaises(ValueError) as error:
-                    profile.check_windows_acl("tool", "check", ["private value"])
+                    profile.check_windows_acl(["private value"])
                 self.assertNotIn("private value", str(error.exception))
                 self.assertEqual(1, run.call_count)
         with self.assertRaises(ValueError):
-            profile.check_windows_acl("tool", "check", [])
+            profile.check_windows_acl([])
+
+    def test_owner_and_all_access_rules_must_be_trusted(self):
+        import struct
+
+        def sid(authority, *parts):
+            return bytes((1, len(parts))) + authority.to_bytes(6, "big") + struct.pack(f"<{len(parts)}I", *parts)
+
+        def ace(who, kind=0, flags=0):
+            return struct.pack("<BBHI", kind, flags, 8 + len(who), 1) + who
+
+        def descriptor(*rules, owner=None, flags=0x8004):
+            data = b"".join(rules)
+            acl = struct.pack("<BBHHH", 2, 0, 8 + len(data), len(rules), 0) + data
+            return struct.pack("<BBHIIII", 1, 0, flags, 20 + len(acl), 0, 0, 20) + acl + (owner or account)
+
+        user = (5, 21, 11, 12, 13, 1101)
+        account, everyone = sid(*user), sid(1, 0)
+        trusted = (account, sid(5, 18), sid(5, 32, 544))
+        for owner in trusted:
+            profile._check_descriptor(descriptor(ace(everyone, kind=1), *(ace(x) for x in trusted),
+                                                 ace(sid(3, 4)), owner=owner), user)
+        good = descriptor(ace(account))
+        for bad in (descriptor(), descriptor(ace(account), flags=0x8000), descriptor(ace(everyone)),
+                    descriptor(ace(account), ace(everyone, flags=0x10)), descriptor(ace(account), owner=everyone),
+                    descriptor(ace(account), owner=sid(3, 4)), descriptor(ace(account, kind=9)),
+                    descriptor(ace(account[:-1])), good[:-1], good[:16] + bytes(4) + good[20:]):
+            with self.assertRaises(ValueError):
+                profile._check_descriptor(bad, user)
 
 
 def write(path, raw):
@@ -86,6 +116,7 @@ class SingleHost(unittest.TestCase):
     @patch("subprocess.run")
     def test_complete_install_uses_only_registered_tool_paths(self, external):
         external.return_value.returncode = 0
+        external.return_value.stdout = b"verified"
         cfg = profile.load(self.file)
         if os.name == "nt":
             external.assert_called_once()
@@ -219,6 +250,7 @@ class SingleHost(unittest.TestCase):
         # The offline runner forbids child processes. The native rehearsal
         # exercises the real Windows permissions check in a private directory.
         external.return_value.returncode = 0
+        external.return_value.stdout = b"verified"
         folder = self.root / "edge"
         profile.render(self.cfg, folder)
         path = folder / "nginx.conf"

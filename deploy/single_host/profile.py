@@ -460,54 +460,92 @@ def render(config, destination):
 def private_acl(files):
     """The web service and private proxy setup must not publish key material.
 
-    Query existing Windows ACLs without altering them. Pass paths as JSON
-    through stdin, never as shell commands or patterns. POSIX checks in plain().
+    Query existing Windows ACLs without altering them. POSIX checks in plain().
     """
     if os.name != "nt":
         return
-    tool = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    script = r"""
-    $ErrorActionPreference = 'Stop'
-    $sid = [System.Security.Principal.SecurityIdentifier]
-    $principal = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $trusted = @($principal, 'S-1-5-18', 'S-1-5-32-544')
-    $names = ConvertFrom-Json -InputObject ([Console]::In.ReadToEnd())
-    foreach ($path in $names) {
-        if ([IO.Directory]::Exists($path)) {
-            $acl = [IO.Directory]::GetAccessControl($path)
-        } else {
-            $acl = [IO.File]::GetAccessControl($path)
-        }
-        if ($acl.GetOwner($sid).Value -notin $trusted) {exit 1}
-        $rules = $acl.GetAccessRules($true, $true, $sid)
-        if ($rules.Count -eq 0) {exit 1}
-        foreach ($rule in $rules) {
-            if ($rule.AccessControlType -ne 'Allow') {continue}
-            $id = $rule.IdentityReference.Value
-            # S-1-3-4 is OWNER RIGHTS. The owner was explicitly checked above.
-            if ($id -notin $trusted -and $id -ne 'S-1-3-4') {exit 1}
-        }
-    }
-    exit 0
-    """
-    check_windows_acl(tool, script, files)
+    check_windows_acl(files)
 
 
-def check_windows_acl(tool, script, files):
-    """Allow a cold PowerShell start without accepting unfinished access checks."""
+def check_windows_acl(files):
+    """Bound each fresh read without a shell, user profiles or cached decisions."""
     import subprocess
     paths = list(map(str, files))
     require(paths, "missing private Windows ACL targets")
     try:
-        result = subprocess.run([tool, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+        result = subprocess.run([sys.executable, "-IBS", Path(__file__).resolve(strict=True), "_private-acl"],
                                 input=json.dumps(paths).encode("ascii"), timeout=60,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired:
         raise ValueError("Windows folder permission check timed out. Keep this installation offline.") from None
     except OSError:
         raise ValueError("Windows folder permission check unavailable") from None
-    require(result.returncode == 0, "private Windows ACL")
+    require(result.returncode == 0 and result.stdout == b"verified", "private Windows ACL")
+
+
+def _sid(raw, start):
+    """Decode a bounded SID into (authority, subauthority, ...)."""
+    import struct
+    require(0 <= start <= len(raw) - 8 and raw[start] == 1)
+    count = raw[start + 1]
+    require(1 <= count <= 15 and start + 8 + 4 * count <= len(raw))
+    return (int.from_bytes(raw[start + 2:start + 8], "big"), *struct.unpack_from(f"<{count}I", raw, start + 8))
+
+
+def _check_descriptor(raw, user):
+    """GetFileSecurityW returns a self-relative SECURITY_DESCRIPTOR with byte offsets."""
+    import struct
+    require(len(raw) >= 20)
+    revision, _, flags, owner, _, _, acl = struct.unpack_from("<BBHIIII", raw)
+    # SE_SELF_RELATIVE | SE_DACL_PRESENT. A null DACL would allow everyone.
+    require(revision == 1 and flags & 0x8004 == 0x8004 and owner >= 20 and 20 <= acl <= len(raw) - 8)
+    trusted = {user, (5, 18), (5, 32, 544)}  # Effective account, SYSTEM, Administrators
+    require(_sid(raw, owner) in trusted)
+    trusted.add((3, 4))  # OWNER RIGHTS is safe only after the explicit owner check.
+    version, _, size, count, _ = struct.unpack_from("<BBHHH", raw, acl)
+    end = acl + size
+    require(version in (2, 4) and count and end <= len(raw))
+    offset = acl + 8
+    for _ in range(count):
+        require(offset + 8 <= end)
+        kind, _, length = struct.unpack_from("<BBH", raw, offset)
+        # Examine both inherited and explicit access rules. Only ordinary
+        # ACCESS_ALLOWED_ACE / ACCESS_DENIED_ACE layouts are supported.
+        require(kind in (0, 1) and length >= 20 and offset + length <= end)
+        sid = _sid(raw[offset:offset + length], 8)
+        require(length == 16 + 4 * (len(sid) - 1) and (kind == 1 or sid in trusted))
+        offset += length
+
+
+def _read_windows_acls(paths):
+    """Read the effective account and each live owner/DACL through system Win32 APIs."""
+    import ctypes as c
+    from ctypes.wintypes import BOOL, DWORD, HANDLE, LPCWSTR
+    api = c.WinDLL("advapi32.dll", winmode=0x800)  # LOAD_LIBRARY_SEARCH_SYSTEM32
+    api.GetTokenInformation.argtypes = (HANDLE, DWORD, c.c_void_p, DWORD, c.POINTER(DWORD))
+    api.GetTokenInformation.restype = BOOL
+    api.GetFileSecurityW.argtypes = (LPCWSTR, DWORD, c.c_void_p, DWORD, c.POINTER(DWORD))
+    api.GetFileSecurityW.restype = BOOL
+    api.IsValidSecurityDescriptor.argtypes = (c.c_void_p,)
+    api.IsValidSecurityDescriptor.restype = BOOL
+
+    # GetCurrentThreadEffectiveToken() pseudo-handle and TokenUser.
+    used = DWORD()
+    token = c.create_string_buffer(256)  # TOKEN_USER and SECURITY_MAX_SID_SIZE
+    require(api.GetTokenInformation(-6, 1, token, len(token), c.byref(used)))
+    address = c.c_void_p.from_buffer(token).value
+    require(address and address >= c.addressof(token) + c.sizeof(c.c_void_p))
+    user = _sid(token.raw[:used.value], address - c.addressof(token))
+    require(paths)
+    for path in paths:
+        local(Path(path))
+        # OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION. The ACL
+        # length is a WORD. Refuse an oversized or unsuccessful response.
+        descriptor = c.create_string_buffer(128 * 1024)
+        require(api.GetFileSecurityW(path, 5, descriptor, len(descriptor), c.byref(used)))
+        require(20 <= used.value <= len(descriptor) and api.IsValidSecurityDescriptor(descriptor))
+        _check_descriptor(descriptor.raw[:used.value], user)
 
 
 def stage_key(config, destination):
@@ -527,6 +565,11 @@ def stage_key(config, destination):
 def main():
     args = sys.argv[1:]
     require(sys.flags.isolated and sys.dont_write_bytecode and __debug__, "isolated interpreter")
+    if os.name == "nt" and args == ["_private-acl"]:
+        require(sys.flags.no_site)
+        _read_windows_acls(json.load(sys.stdin.buffer))
+        sys.stdout.buffer.write(b"verified")
+        return
     require((len(args) == 2 and args[0] == "check") or
             (len(args) == 3 and args[0] in ("render", "stage-key")), "usage")
     cfg = load(Path(args[1]))
