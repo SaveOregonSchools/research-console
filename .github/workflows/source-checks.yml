@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        os: [ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -84,6 +84,31 @@ jobs:
               subprocess.run([python, "-IB", "check.py", "--walkthrough"], cwd=tree, check=True)
               subprocess.run([python, "-IBS", "build_console_release.py", kit], cwd=tree, check=True)
               subprocess.run([python, "-IBS", "build_console_release.py", "--verify", kit], cwd=tree, check=True)
-              # Fetch both platforms into fresh private storage. The install lab runs offline.
-              subprocess.run([sys.executable, "-IBS", "tests/verify_combined.py", "--download",
-                              "--parent", root], cwd=tree, check=True)
+              # Start from the published installer, independently pinned, using
+              # only its wheels. No credentials, shared state or live services.
+              from hashlib import sha256
+              from urllib.request import urlopen
+              from zipfile import ZipFile
+
+              artifact = root / "ResearchConsole-v1.0-rc.6.pyz"
+              digest = "935d1aa4daef205a75be35b0eb42120c15bb575b2e35a90844ea12f6a284fe3e"
+              inner = "98b9e51e5721ed4fdf81424b0b79784f7df4d2da944347bfd19b0d825fdf4000"
+              release = "https://github.com/SaveOregonSchools/research-console/releases/download/v1.0-rc.6/"
+              with urlopen(release + artifact.name, timeout=45) as stream:
+                  binary = stream.read(16 * 1024**2)
+              assert sha256(binary).hexdigest() == digest
+              artifact.write_bytes(binary)
+              wheels = root / "downloads"
+              wheels.mkdir()
+              with ZipFile(artifact) as archive:
+                  assert sha256(archive.read("ResearchConsole.pyz")).hexdigest() == inner
+                  for name in archive.namelist():
+                      if name.startswith("wheels/") and name.endswith(".whl"):
+                          assert re.fullmatch(r"wheels/[a-zA-Z0-9_.-]+\.whl", name)
+                          (wheels / Path(name).name).write_bytes(archive.read(name))
+              assert len(list(wheels.iterdir())) == 20
+              print("PASS public installer, kit and embedded dependency set", flush=True)
+              options = ["--wheels", wheels, "--identity-wheels", wheels, "--parent", root]
+              subprocess.run([sys.executable, "-IBS", artifact, "--home", root / "installed"], check=True)
+              print("PASS independent installation of downloaded RC6", flush=True)
+              subprocess.run([sys.executable, "-IBS", "tests/verify_combined.py", *options], cwd=tree, check=True)
