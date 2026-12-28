@@ -201,6 +201,9 @@ class Investigation(unittest.TestCase):
         self.assertIn("Transaction 102 · Current", history)
         button, = (tag for tag in re.findall(r"<form\b.*?</form>", history, re.S) if "Return to results" in tag)
         self.assertIn(PAYMENTS + '#report-results"', button)
+        self.assertIn("with the same filters", button)
+        self.assertEqual(re.findall(r'aria-label="Save to private case, row [0-9]+, Transaction ID ([0-9]+)"', history),
+                         ["102", "101"])
         self.assertNotIn(PERSON, button)
         self.assertEqual(re.findall(r'name="(\w+)"', button), ["action", "ticket"])
         original = self.form(button, "return_results")
@@ -284,9 +287,13 @@ class Investigation(unittest.TestCase):
         self.assertIn("/combined", self.fetch("/"))
         anchor = self.report(PEOPLE, name="000000001", part_role="contractor", year="2024")
         filing, = self.csv(PEOPLE, anchor)
+        self.assertIn('aria-label="Save to private case, row 1, Filing ID F1"', anchor)
         self.assertEqual((filing["Filing ID"], filing["Filed name"], filing["Compensation"]),
                          ("F1", PERSON, "$125,000.00"))
         combined = self.fetch(PEOPLE, self.form(anchor, "follow"))
+        self.assertIn("It opens a blank form.", combined)
+        self.assertIn('aria-label="Refine in report, Contributors and payees (opens a blank form)"', combined)
+        self.assertIn('aria-label="Save to private case, row 1, Filing ID F1"', combined)
         for text in ("Starting record", "West Example Fund", "Casey T Vale Sr", "Treasurer", "only a lead"):
             self.assertIn(text, combined)
         review = self.fetch(PEOPLE, self.form(anchor, "review"))
@@ -299,6 +306,9 @@ class Investigation(unittest.TestCase):
         current = self.report(PAYMENTS, name=PERSON, match="exact", year="2024")
         rows = self.csv(PAYMENTS, current)
         self.assertEqual(len(rows), 3)
+        for n, record in enumerate(rows, 1):
+            self.assertIn(f'aria-label="Save to private case, row {n}, Transaction ID {record["Transaction ID"]}"',
+                          current)
         self.assertEqual({r["Transaction ID"]: (r["Role"], r["Amount"], r["Reported name"]) for r in rows},
                          {"102": ("Contributor", "$125.00", PERSON), "103": ("Payee", "$600.00", PERSON),
                           "104": ("Contributor", "$75.00", "Casey T Vale Sr")})
@@ -326,13 +336,18 @@ class Investigation(unittest.TestCase):
         self.fetch("/cases", self.form(listing, "open"), login=self.second, status=403)
         case = self.fetch("/cases", self.form(self.fetch("/cases"), "open"))
         self.assertEqual(case.count("Summary SHA-256"), 2)
+        for number, label in ((1, "Filing ID F1 · Contractor · $125,000.00"),
+                              (2, "Transaction ID 102 · Contributor · $125.00")):
+            self.assertEqual(case.count(f'<option value="R{number}">Reference {number} · {label} · {PERSON} · '), 2)
         for text in ("Filing ID F1", "Part VII B", "Payment date unknown", "Transaction ID 102",
                      "Original ID 101", "Source line 103", "$125.00", "Release fictional-irs-", "Release fictional-cfor-"):
             self.assertIn(text, unescape(case))
         self.assertNotIn("Casey T Vale Sr", case)
         del self.handles[self.owners[self.login]]["cfor"]
         self.fetch("/cases", self.form(case, "print"), status=403)
-        self.assertNotIn(TITLE, self.fetch("/cases"))
+        restricted = self.fetch("/cases")
+        for text in (TITLE, PERSON, "Filing ID F1", "Transaction ID 102", "$125,000.00", "$125.00"):
+            self.assertNotIn(text, restricted)
         self.fetch(PAYMENTS, status=404)
         self.fetch("/combined", status=404)
         self.fetch(PEOPLE)

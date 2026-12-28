@@ -128,7 +128,7 @@
 <form class="mh-line" method="post" action="{{ ui.mount }}{{ back_search.path }}#report-results">
   {{ hidden('return_results', back_search.ticket) }}
   <button class="rc-btn rc-ghost">{{ icon('back',16) }}Return to results</button>
-  {% if not compact %}<span class="rc-quiet">Run {{ back_search.label }} again with the same filters. Available for five minutes from the search.</span>{% endif %}
+  <span class="rc-quiet">{% if compact %}Run the search again with the same filters.{% else %}Run {{ back_search.label }} again with the same filters. Available for five minutes from the search.{% endif %}</span>
 </form>
 {%- endmacro %}
 {% macro results(batch, issue, follow=false, target='', shortcuts=none) -%}
@@ -245,8 +245,10 @@
               </small><br>
               {% endif %}
               {% if ui.module_cases and item %}
+              {% set save_key = ('Transaction ID','tran_id','Filing ID','filing_id')|select('in', batch.columns)|first|default('') %}
+              {% set save_id = row[batch.columns.index(save_key)] if save_key else '' %}
               <form method="post"{% if target %} action="{{ target }}"{% endif %}>{{ hidden('review',issue('review', item)) }}
-                <button class="mh-save" aria-label="Save to private case, row {{ loop.index }}"{% if education_versions %} aria-describedby="education-version-{{ loop.index }}"{% elif row_note %} aria-describedby="{{ row_note }}"{% endif %}>{{ icon('plus',15) }}Save to private case</button>
+                <button class="mh-save" aria-label="Save to private case, row {{ loop.index }}{% if save_id %}, {{ 'Transaction ID' if save_key in ('Transaction ID','tran_id') else 'Filing ID' }} {{ save_id }}{% endif %}"{% if education_versions %} aria-describedby="education-version-{{ loop.index }}"{% elif row_note %} aria-describedby="{{ row_note }}"{% endif %}>{{ icon('plus',15) }}Save to private case</button>
               </form>
               {% if follow %}<form method="post">{{ hidden('follow',issue('follow', item)) }}
                 <button class="mh-save mh-follow"{% if row_note %} aria-describedby="{{ row_note }}"{% endif %}>Follow name</button>
@@ -519,7 +521,7 @@
           <ol>
           {% for source, name, url in exercise.links %}
             <li>
-              <a href="{{ url }}" {{ new_tab(ui) }}>{{ name }} {{ icon('arrow' if ui.access.new_tabs else 'right',15) }}</a>
+              <a href="{{ url }}" {{ new_tab(ui) }}>{{ name }}{% if ui.access.new_tabs and not ui.preview %} (opens in a new tab){% endif %} {{ icon('arrow' if ui.access.new_tabs and not ui.preview else 'right',15) }}</a>
               {% if source == 'irs990' %}
                 Enter filer EIN <strong>000000001</strong> (the employer identification number), tax year <strong>2024</strong> and role <strong>Contractors</strong>. Run the report. Look for Casey R Vale Jr on filing F1.
               {% else %}
@@ -532,7 +534,7 @@
           </ol>
           <p><strong>Save to private case</strong> opens a review. Choose a case and confirm to save the citation. Use made-up case notes.</p>
           {% if ui.combined and exercise.links|length == 2 %}
-          <p>Save F1 and 102 in the same case. After each save, use <strong>Return to results</strong> within five minutes of the search. Choose <strong>Follow name</strong> on 102 to check the nonprofit records again. Reopen both citations in <strong>My cases</strong>.</p>
+          <p>Save F1 and 102 in the same case. After each save, use <strong>Return to results</strong> within five minutes of the search to reuse the same filters. Choose <strong>Follow name</strong> on 102 to check the nonprofit records again. <strong>Refine in report</strong> opens a blank form. Enter the name and year again. Reopen both citations in <strong>My cases</strong>.</p>
           {% endif %}
         </div>
       </details>
@@ -646,13 +648,13 @@
     <a class="rc-inline" href="#matches-{{ spec.key }}">{{ spec.title }} ({{ batch.rows|length }} shown)</a>
     {% endfor %}
   </nav>
-  <p class="rc-quiet">To change the search, use <strong>Refine in report</strong>. It opens a blank form.</p>
+  <p class="rc-quiet">To change the search, use <strong>Refine in report</strong>. It opens a blank form. Enter the name and any filters again.</p>
   {% endif %}
   {% if lead %}<aside class="mh-panel rc-section"><h2>Starting record</h2>{{ evidence(lead) }}</aside>{% endif %}
   {% for source, spec, label, batch, issue, target in groups %}
   <section class="rc-section mh-group" id="matches-{{ spec.key }}" tabindex="-1" aria-label="{{ spec.title }}">
     <p class="mh-tag">{{ 'Form 990' if source == 'irs990' else 'Oregon campaign finance' }} · {{ label }}</p>
-    <div class="rc-line"><h2>{{ spec.title }}</h2><a class="rc-inline" href="{{ target }}" aria-label="Refine in report, {{ spec.title }}">Refine in report {{ icon('right',16) }}</a></div>
+    <div class="rc-line"><h2>{{ spec.title }}</h2><a class="rc-inline" href="{{ target }}" aria-label="Refine in report, {{ spec.title }} (opens a blank form)">Refine in report {{ icon('right',16) }}</a></div>
     <p class="rc-quiet">{{ spec.summary }}</p>
     {{ results(batch, issue, target=target) }}
   </section>

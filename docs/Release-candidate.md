@@ -1,14 +1,20 @@
-# Research Console v1.0-rc.5
+# Research Console v1.0-rc.6
 
 This is a development candidate for private evaluation. Publication and production cutover are separate decisions.
 
-## Changes from RC4
+## Changes from RC5
+
+The [fictional investigation](Sample-investigation.md) now identifies report links that open a new tab. **Return to results** reuses the last filters. **Refine in report** starts a blank form and explains what to enter again.
+
+When you navigate by buttons, the save action includes the filing or transaction ID when available. In a private case, the comparison choices distinguish a contractor filing from a campaign transaction by record ID, role and amount. A shared name still leaves identity unresolved.
+
+These changes were rehearsed with synthetic accounts, a keyboard and the Linux accessibility interface. Independent testing with a new researcher, a screen reader and a phone is still needed. Use a separate evaluation installation. Windows service supervision and recovery after reboot still need independent validation.
+
+## Earlier installation and report improvements
 
 Guided Windows setup now checks the permissions of the selected installation folder when launched from the packaged installer. A safe folder could previously be rejected during setup. Permission checks still stop the installation on an unsafe or unverifiable folder.
 
 Combined financial reports have keyboard shortcuts in the form of links to each result table. Campaign actions identify the specific transaction and version for screen readers. Try following a contractor into campaign payments and returning to the same evidence after sign-in.
-
-Windows testing covers local evaluation. Production service supervision and recovery after reboot still need independent validation. Keep existing sites and recovery copies separate from this evaluation.
 
 ## Included since RC4
 
@@ -31,7 +37,7 @@ Research Console includes optional document search connections, [administration 
 
 ## Verify the candidate
 
-The release directory pairs an offline combined installer with the matching source archive, `LICENSE`, `clean_install_lab.py`, `THIRD-PARTY.txt`, `dependency-sources.json`, `release.json` and `SHA256SUMS`. The staged installer filename is `ResearchConsole-v1.0-rc.5.pyz`. Extract `ResearchConsole-v1.0-rc.5-source.zip` in a new private directory to read the guides and inspect or rebuild the application. The source archive includes the build scripts, both platform wheel manifests and the four fictional screenshots.
+The release directory pairs an offline combined installer with the matching source archive, `LICENSE`, `clean_install_lab.py`, `THIRD-PARTY.txt`, `dependency-sources.json`, `release.json` and `SHA256SUMS`. The staged installer filename is `ResearchConsole-v1.0-rc.6.pyz`. Extract `ResearchConsole-v1.0-rc.6-source.zip` in a new private directory to read the guides and inspect or rebuild the application. The source archive includes the build scripts, both platform wheel manifests and the four fictional screenshots.
 
 Obtain the SHA-256 of `SHA256SUMS` through a trusted channel independently of the files being checked. Keep raw file bytes unchanged. Run the relevant block from the release directory before executing any installer or test script. Stop on any mismatch.
 

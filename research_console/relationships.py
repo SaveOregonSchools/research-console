@@ -34,6 +34,45 @@ _ARCHIVE_ROLES = {
 }
 
 
+def _report_choice(source, locator, detail):
+    """Display only recognized fields from the authorized, saved observation."""
+    money = r"-?\$(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3}){0,5})\.[0-9]{2}"
+    fields = detail.split(" · ")
+    filing = r" · Filer EIN [0-9]{9} · Filing ID ([A-Za-z0-9][A-Za-z0-9_.-]{0,127})"
+    if source == "irs990":
+        match = re.fullmatch("people_lookup_v2" + filing + r" · Part VII ([AB]) · Import row [1-9][0-9]{0,18}", locator)
+        if match:
+            role = "Officer" if match[2] == "A" else "Contractor"
+            label = f"Filing ID {match[1]} · {role}"
+            if role == "Contractor" and len(fields) == 2:
+                amount = re.match(r"Contractor compensation (" + money + r")\. Payment date unknown\.", fields[1])
+                if amount:
+                    label += " · " + amount[1]
+            return label
+        match = re.fullmatch("ngo_contractors_out" + filing, locator)
+        if match and fields[0] == "Contractor":
+            label = f"Filing ID {match[1]} · Contractor"
+            amount = re.fullmatch("Reported compensation (" + money + ")", fields[3]) if len(fields) == 5 else None
+            return label + (" · " + amount[1] if amount else "")
+    if source == "cfor":
+        match = re.fullmatch(
+            r"(?:contributor_payee_search|transactions_search|amended_transaction_chains|committee_transfers)"
+            r" · Filer ID [0-9]{1,32} · Transaction ID ([0-9]{1,32}) · Original ID (?:[0-9]{1,32}|Not reported)"
+            r" · Source line [0-9]+(?:-[0-9]+)?(?: · Other committee ID (?:[0-9]{1,32}|Not reported))?", locator)
+        if match:
+            label = f"Transaction ID {match[1]}"
+            if detail.startswith("Employer mention only. No payment is attributed to the employer."):
+                return label + " · Employer mention"
+            if fields[0] in ("Contributor", "Payee", "In-kind contributor", "Reimbursement expense",
+                              "Other disbursement", "Other transaction"):
+                label += " · " + fields[0]
+                amounts = [v for v in fields if v.startswith("Displayed amount ")]
+                if len(amounts) == 1 and re.fullmatch("Displayed amount " + money, amounts[0]):
+                    label += " · " + amounts[0].removeprefix("Displayed amount ")
+                return label
+    return ""
+
+
 @dataclass(frozen=True)
 class Item:
     slot: str
@@ -55,6 +94,10 @@ class Item:
 
     @property
     def option(self):
+        if self.role == "Specialist report":
+            label = _report_choice(self.source, self.locator, self.detail)
+            if label:
+                return f"{self.caption} · {label} · {self.title[:68]} · {self.when or 'Unknown date'}"
         return f"{self.caption} · {self.title[:68]} · {self.role[:40]} · {self.when or 'Unknown date'}"
 
     @property

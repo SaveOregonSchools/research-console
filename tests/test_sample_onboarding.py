@@ -86,6 +86,19 @@ class TrainingDashboard(TestCase):
                 self.assertNotIn("Try a first investigation", form)
         self.assertEqual(list((self.site.root.parent / "cases").iterdir()), [])
 
+    def test_exercise_links_announce_only_real_new_tabs(self):
+        access = lab.ModuleAccess
+        for opened in (True, False):
+            with patch.object(lab, "ModuleAccess", lambda modules, **kw: access(modules, new_tabs=opened, **kw)):
+                guide = self.request().split('<details class="mh-training">')[1].split("</details>")[0]
+                links = re.findall(r"<a\b.*?</a>", guide, re.S)
+                self.assertEqual(len(links), 2)
+                for link in links:
+                    self.assertEqual('target="_blank"' in link, opened)
+                    self.assertEqual("(opens in a new tab)" in link, opened)
+                self.assertIn("reuse the same filters", guide)
+                self.assertIn("opens a blank form", guide)
+
     def test_source_withdrawal_removes_that_part_of_the_exercise(self):
         grants = self.site.handles[self.site.owners[self.site.login]]
         campaign = grants.pop("cfor")

@@ -161,7 +161,7 @@ When sharing the installer, make the corresponding source and build instructions
 To display **Research Console source code (ZIP)** on sign-in and report pages, place an operator-controlled U.S. ASCII file named `source-offer.json` beside `ResearchConsole.pyz` in the new software home before starting the workers. The file is optional for an unmodified evaluation. It is public information. Keep the same ownership and write restrictions as the installer.
 
 ~~~json
-{"url":"https://releases.example.invalid/download/ResearchConsole-v1.0-rc.5-source.zip","sha256":"REPLACE_WITH_SOURCE_ZIP_SHA256","kit_sha256":"REPLACE_WITH_INNER_REPORT_KIT_SHA256"}
+{"url":"https://releases.example.invalid/download/ResearchConsole-v1.0-rc.6-source.zip","sha256":"REPLACE_WITH_SOURCE_ZIP_SHA256","kit_sha256":"REPLACE_WITH_INNER_REPORT_KIT_SHA256"}
 ~~~
 
 Use a direct HTTPS ZIP URL on a trusted download host with a lower-case DNS name, no credentials, explicit port, query, fragment or percent escapes. Use letters, digits, underscores, hyphens and dots in path segments. Use the two corresponding lowercase 64-digit digests from the verified release records. The kit digest is for the inner report kit, distinct from the installer. A malformed descriptor or mismatched kit stops startup. Check it on a staged installation first.

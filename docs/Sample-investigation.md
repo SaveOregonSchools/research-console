@@ -2,7 +2,7 @@
 
 **All names, identifiers, dates and amounts in this exercise are invented.** Start with a Form 990, find the current version of a contribution, then follow the name back. The goal is a private case with two citations and an open identity question.
 
-If you already have a training site, sign in and expand **Try a first investigation** on the dashboard. The full exercise needs User access to both sample modules. If you see only the training notice, ask your account manager for [module access](First-install.md#sign-in-and-open-a-report).
+If you already have a training site, sign in and expand **Try a first investigation** on the dashboard. Each link tells you if it opens another tab. You see only the reports you can use. If one or both links are missing, ask your account manager for [module access](First-install.md#sign-in-and-open-a-report). The full exercise needs User access to Research Console and both sample modules.
 
 For a new site, use [guided setup](First-install.md) and choose training. For an offline demonstration without installing a host, run `python -IB check.py --walkthrough` in the prepared project environment. That demonstration uses separate disposable fixtures.
 
@@ -22,7 +22,7 @@ For a new site, use [guided setup](First-install.md) and choose training. For an
 5. On row **102**, choose **Amendment history**. Check transaction `102`, original `101` and filer `77`, then run the report. The superseded $100 and current $125 represent **one** contribution. “Current in this release” refers to the imported snapshot. A later filing could change it.
 6. Choose **Return to results**, then **Save to private case** on 102. Confirm the original ID and source line 103. Select your **Existing case** and **Save to case**.
 7. From **Evidence saved**, choose **Return to results**. Select **Follow name** on 102. Refine **Contractors and officers** with the full filed name, **Exact filed name**, both roles and year `2024`. Expect F1 and **F2**, an officer listing at West Example Fund. Neither the officer nor either campaign role is automatically attributable to the contractor.
-8. Reopen **My cases**. Check the F1 and 102 citations and their distinct release labels. Leave the other candidates unresolved. A second training researcher with the same grants should see neither your case title nor either private citation.
+8. Reopen **My cases**. Check the F1 and 102 citations and their distinct release labels. In **Compare saved evidence**, both choices show the same name. Use the IDs, roles and amounts to tell the $125,000 contractor filing from the $125 contribution. Leave the identity question open. A second training researcher with the same grants should see neither your case title nor either private citation.
 
 **If you lose your place** use **Browse reports** and repeat step 1 or 4. This also works on the original v1.0-rc.1 build. On newer builds **Return to results** runs the previous search with the same filters. Use it once within five minutes of the search, while your session, access and the imported release are unchanged. It does not save evidence. Browser Back can reopen an expired form.
 
