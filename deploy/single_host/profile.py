@@ -470,10 +470,22 @@ def private_acl(files):
 def check_windows_acl(files):
     """Bound each fresh read without a shell, user profiles or cached decisions."""
     import subprocess
+    from zipimport import zipimporter
     paths = list(map(str, files))
     require(paths, "missing private Windows ACL targets")
     try:
-        result = subprocess.run([sys.executable, "-IBS", Path(__file__).resolve(strict=True), "_private-acl"],
+        if __spec__ is not None and isinstance(__spec__.loader, zipimporter):
+            # During --setup this module is still inside the verified installer.
+            # Its member name is not an executable filesystem path. Run the
+            # same module in isolation before creating any installation files.
+            archive = Path(__spec__.loader.archive).resolve(strict=True)
+            require(archive.is_file() and archive.suffix == ".pyz"
+                    and Path(__file__) == archive / "deploy/single_host/profile.py")
+            worker = ["-c", "import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); "
+                      "runpy.run_module('deploy.single_host.profile',run_name='__main__')", archive]
+        else:
+            worker = [Path(__file__).resolve(strict=True)]
+        result = subprocess.run([sys.executable, "-IBS", *worker, "_private-acl"],
                                 input=json.dumps(paths).encode("ascii"), timeout=60,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

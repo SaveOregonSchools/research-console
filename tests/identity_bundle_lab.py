@@ -227,6 +227,23 @@ def exercise(tmp, wheels, identity_wheels):
 
     home = tmp / "private"
     assert kit.encode() in run(sys.executable, "-IBS", installer, "--inspect")
+    if os.name == "nt":
+        # --home alone never checks a folder from inside the compressed installer.
+        run(sys.executable, "-IBS", "-c", """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from deploy.console_install import wizard
+root = Path(sys.argv[2])
+wizard.profile.private_acl([root])
+try:
+    wizard.profile.private_acl([root / 'absent'])
+except ValueError:
+    pass
+else:
+    raise AssertionError('Accepted an unreadable directory')
+""", installer, tmp)
+        print("PASS Windows wizard accepts a private folder and refuses a missing one inside the ZIP", flush=True)
     run(sys.executable, "-IBS", installer, "--home", home)
     for name, data in bundle.supplements().items():
         assert op.read(home / name, len(data)) == data

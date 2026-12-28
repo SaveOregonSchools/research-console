@@ -1,6 +1,6 @@
 # Software and licenses
 
-Research Console uses the [GNU Affero General Public License version 3](../LICENSE). This guide covers the combined RC4 installer. Recorded versions describe specific builds reviewed here. Check the exact software at your own site before distributing copies, making changes or offering a hosted service.
+Research Console uses the [GNU Affero General Public License version 3](../LICENSE). This guide covers the combined RC5 installer. Recorded versions describe specific builds reviewed here. Check the exact software at your own site before distributing copies, making changes or offering a hosted service.
 
 ## What comes with the installer
 

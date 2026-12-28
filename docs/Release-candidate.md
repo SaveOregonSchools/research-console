@@ -1,8 +1,16 @@
-# Research Console v1.0-rc.4
+# Research Console v1.0-rc.5
 
 This is a development candidate for private evaluation. Publication and production cutover are separate decisions.
 
-## Changes from RC3
+## Changes from RC4
+
+Guided Windows setup now checks the permissions of the selected installation folder when launched from the packaged installer. A safe folder could previously be rejected during setup. Permission checks still stop the installation on an unsafe or unverifiable folder.
+
+Combined financial reports have keyboard shortcuts in the form of links to each result table. Campaign actions identify the specific transaction and version for screen readers. Try following a contractor into campaign payments and returning to the same evidence after sign-in.
+
+Windows testing covers local evaluation. Production service supervision and recovery after reboot still need independent validation. Keep existing sites and recovery copies separate from this evaluation.
+
+## Included since RC4
 
 Administrators can register [additional prepared document collections](Configurable-collections.md), name them for their own site and manage their permissions independently. A new collection starts without grants. Users open authorized viewers from My document searches. The operator supplies a protected viewer and an independent authorization check for each collection. This installer does not include production archives or automatically enroll a data feed.
 
@@ -23,7 +31,7 @@ Research Console includes optional document search connections, [administration 
 
 ## Verify the candidate
 
-The release directory pairs an offline combined installer with the matching source archive, `LICENSE`, `clean_install_lab.py`, `THIRD-PARTY.txt`, `dependency-sources.json`, `release.json` and `SHA256SUMS`. The staged installer filename is `ResearchConsole-v1.0-rc.4.pyz`. Extract `ResearchConsole-v1.0-rc.4-source.zip` in a new private directory to read the guides and inspect or rebuild the application. The source archive includes the build scripts, both platform wheel manifests and the four fictional screenshots.
+The release directory pairs an offline combined installer with the matching source archive, `LICENSE`, `clean_install_lab.py`, `THIRD-PARTY.txt`, `dependency-sources.json`, `release.json` and `SHA256SUMS`. The staged installer filename is `ResearchConsole-v1.0-rc.5.pyz`. Extract `ResearchConsole-v1.0-rc.5-source.zip` in a new private directory to read the guides and inspect or rebuild the application. The source archive includes the build scripts, both platform wheel manifests and the four fictional screenshots.
 
 Obtain the SHA-256 of `SHA256SUMS` through a trusted channel independently of the files being checked. Keep raw file bytes unchanged. Run the relevant block from the release directory before executing any installer or test script. Stop on any mismatch.
 

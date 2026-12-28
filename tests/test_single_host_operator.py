@@ -18,6 +18,31 @@ from research_console.module_registry import Registry
 
 
 class WindowsFolderCheck(unittest.TestCase):
+    def test_wizard_launches_helper_from_installer_without_extracting(self):
+        from importlib.machinery import ModuleSpec
+        from zipimport import zipimporter
+        with TemporaryDirectory() as folder:
+            archive = Path(folder).resolve() / "console candidate.pyz"
+            with ZipFile(archive, "x") as package:
+                package.writestr("deploy/single_host/profile.py", b"# fixture\n")
+            spec = ModuleSpec(profile.__name__, zipimporter(str(archive)))
+            source = archive / "deploy/single_host/profile.py"
+            with patch.object(profile, "__file__", str(source)), patch.object(profile, "__spec__", spec), \
+                    patch("subprocess.run") as run:
+                run.return_value.returncode = 0
+                run.return_value.stdout = b"verified"
+                profile.check_windows_acl(["private folder"])
+                command = run.call_args.args[0]
+                self.assertEqual(command[1:3], ["-IBS", "-c"])
+                self.assertEqual(command[-2:], [archive, "_private-acl"])
+                self.assertNotIn("private folder", command[3])
+                self.assertEqual(run.call_args.kwargs["timeout"], 60)
+                self.assertEqual(json.loads(run.call_args.kwargs["input"]), ["private folder"])
+                run.return_value.returncode = 1
+                with self.assertRaises(ValueError):
+                    profile.check_windows_acl(["private folder"])
+            self.assertEqual(list(archive.parent.iterdir()), [archive])
+
     def test_bounded_cold_start_and_literal_paths(self):
         paths = ["Windows folder [1]", "example 'other'"]
         with patch("subprocess.run") as run:

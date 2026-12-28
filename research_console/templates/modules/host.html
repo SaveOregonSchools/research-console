@@ -218,16 +218,19 @@
           {% for row in batch.rows %}
             {% set item = batch.evidence[loop.index0] %}
             <tr{% if agenda_row == loop.index %} id="agenda-version-row" tabindex="-1"{% endif %}>{% if actions %}<td class="mh-actions">
+              {% set row_note = none %}
               {% if action_rows %}
               {% set record = action_rows[loop.index0] %}
               {% if record.get('Transaction ID') %}
-              <div class="mh-row-summary">
+              {% set row_note = 'report-row-' ~ loop.index %}
+              <div class="mh-row-summary" id="{{ row_note }}">
                 <strong dir="auto">{{ record.get('Reported name','') }}</strong>
                 <span>{{ record.get('Role','') }}{% if record.get('Amount') %} · {{ record.Amount }}{% endif %}</span>
                 <span>Transaction {{ record['Transaction ID'] }} · {{ record.get('Version in release','') }}</span>
               </div>
               {% elif record.get('Filing ID') %}
-              <div class="mh-row-summary">
+              {% set row_note = 'report-row-' ~ loop.index %}
+              <div class="mh-row-summary" id="{{ row_note }}">
                 <strong dir="auto">{{ record.get('Filed name','') }}</strong>
                 <span>{{ record.get('Role','') }} · {{ record.get('Compensation','') }}</span>
                 <span>Filing {{ record['Filing ID'] }} · {{ record.get('Tax year','') }}</span>
@@ -243,10 +246,10 @@
               {% endif %}
               {% if ui.module_cases and item %}
               <form method="post"{% if target %} action="{{ target }}"{% endif %}>{{ hidden('review',issue('review', item)) }}
-                <button class="mh-save" aria-label="Save to private case, row {{ loop.index }}"{% if education_versions %} aria-describedby="education-version-{{ loop.index }}"{% endif %}>{{ icon('plus',15) }}Save to private case</button>
+                <button class="mh-save" aria-label="Save to private case, row {{ loop.index }}"{% if education_versions %} aria-describedby="education-version-{{ loop.index }}"{% elif row_note %} aria-describedby="{{ row_note }}"{% endif %}>{{ icon('plus',15) }}Save to private case</button>
               </form>
               {% if follow %}<form method="post">{{ hidden('follow',issue('follow', item)) }}
-                <button class="mh-save mh-follow">Follow name</button>
+                <button class="mh-save mh-follow"{% if row_note %} aria-describedby="{{ row_note }}"{% endif %}>Follow name</button>
               </form>{% endif %}
               {% elif ui.module_cases %}<span class="rc-quiet">No citation</span>
               {% elif selections and loop.index0 in selections %}
@@ -283,7 +286,7 @@
               {% endif %}
               {% for url, label, code in paths[loop.index0] %}
               <form method="post" action="{{ url }}">{{ hidden('prepare', code) }}
-                <button class="mh-related">{{ label }} {{ icon('right',14) }}</button>
+                <button class="mh-related"{% if row_note %} aria-describedby="{{ row_note }}"{% endif %}>{{ label }} {{ icon('right',14) }}</button>
               </form>
               {% endfor %}</td>{% endif %}
               {% for value in row %}<td dir="auto">{{ value }}</td>{% endfor %}
@@ -499,12 +502,13 @@
     </div>
     {% if training %}
       {# Only offer configured reports that survived the current grant and workspace checks. #}
-      {% set exercise = namespace(links=[]) %}
+      {% set exercise = namespace(links=[], history=false) %}
       {% for source, key in [('irs990','people_lookup_v2'), ('cfor','contributor_payee_search')] %}
         {% set m = ui.modules|selectattr('app_id','equalto',source)|first %}
         {% set report = m.tools|selectattr('key','equalto',key)|first if m else none %}
         {% if report %}
           {% set exercise.links = exercise.links + [(source, report.title, ui.tool(m, report))] %}
+          {% if source == 'cfor' %}{% set exercise.history = 'amended_transaction_chains' in m.tools|map(attribute='key') %}{% endif %}
         {% endif %}
       {% endfor %}
       {% if exercise.links %}
@@ -517,15 +521,19 @@
             <li>
               <a href="{{ url }}" {{ new_tab(ui) }}>{{ name }} {{ icon('arrow' if ui.access.new_tabs else 'right',15) }}</a>
               {% if source == 'irs990' %}
-                Enter filer EIN <strong>000000001</strong>, tax year <strong>2024</strong> and role <strong>Contractors</strong>. Run the report. Look for Casey R Vale Jr on filing F1.
+                Enter filer EIN <strong>000000001</strong> (the employer identification number), tax year <strong>2024</strong> and role <strong>Contractors</strong>. Run the report. Look for Casey R Vale Jr on filing F1.
               {% else %}
                 Search for <strong>Casey R Vale Jr</strong> in <strong>2024</strong> with <strong>Exact normalized name</strong>.
                 Compare contribution 102 and payment 103. Check the different initial and suffix on 104 before linking names.
+                {% if exercise.history %}On 102, open <strong>Amendment history</strong> and run the report. Which version should you count?{% endif %}
               {% endif %}
             </li>
           {% endfor %}
           </ol>
-          <p>{% if ui.combined and exercise.links|length == 2 %}Use <strong>Follow name</strong> to check the other source. {% endif %}Choose <strong>Save to private case</strong> to review a citation. Use made-up case notes.</p>
+          <p><strong>Save to private case</strong> opens a review. Choose a case and confirm to save the citation. Use made-up case notes.</p>
+          {% if ui.combined and exercise.links|length == 2 %}
+          <p>Save F1 and 102 in the same case. After each save, use <strong>Return to results</strong> within five minutes of the search. Choose <strong>Follow name</strong> on 102 to check the nonprofit records again. Reopen both citations in <strong>My cases</strong>.</p>
+          {% endif %}
         </div>
       </details>
       {% endif %}
@@ -631,11 +639,20 @@
     <button class="rc-btn">{{ icon('search',17) }} Search both sources</button>
   </form>
   {% if invalid and not correction %}<p class="mh-warning" role="alert">Enter a name accepted by both sources, with at least two characters. Use a separate report for an identifier.</p>{% endif %}
+  {% if groups %}
+  <nav class="mh-line rc-section rc-start-links" aria-label="Jump to results">
+    <strong>Jump to results</strong>
+    {% for source, spec, label, batch, issue, target in groups %}
+    <a class="rc-inline" href="#matches-{{ spec.key }}">{{ spec.title }} ({{ batch.rows|length }} shown)</a>
+    {% endfor %}
+  </nav>
+  <p class="rc-quiet">To change the search, use <strong>Refine in report</strong>. It opens a blank form.</p>
+  {% endif %}
   {% if lead %}<aside class="mh-panel rc-section"><h2>Starting record</h2>{{ evidence(lead) }}</aside>{% endif %}
   {% for source, spec, label, batch, issue, target in groups %}
-  <section class="rc-section mh-group">
+  <section class="rc-section mh-group" id="matches-{{ spec.key }}" tabindex="-1" aria-label="{{ spec.title }}">
     <p class="mh-tag">{{ 'Form 990' if source == 'irs990' else 'Oregon campaign finance' }} · {{ label }}</p>
-    <div class="rc-line"><h2>{{ spec.title }}</h2><a class="rc-inline" href="{{ target }}">Refine in report {{ icon('right',16) }}</a></div>
+    <div class="rc-line"><h2>{{ spec.title }}</h2><a class="rc-inline" href="{{ target }}" aria-label="Refine in report, {{ spec.title }}">Refine in report {{ icon('right',16) }}</a></div>
     <p class="rc-quiet">{{ spec.summary }}</p>
     {{ results(batch, issue, target=target) }}
   </section>
